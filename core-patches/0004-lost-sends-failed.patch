@@ -13,7 +13,7 @@ transcript puts "Not delivered" with Retry (`retry-send`) and Discard
 
 Refresh: see README, "Core patches".
 diff --git a/crates/client/src/session/mod.rs b/crates/client/src/session/mod.rs
-index 9013db9a..9d498423 100644
+index 9013db9a..8216f5b1 100644
 --- a/crates/client/src/session/mod.rs
 +++ b/crates/client/src/session/mod.rs
 @@ -163,6 +163,23 @@ pub enum QueueEditFinish {
@@ -72,22 +72,14 @@ index 9013db9a..9d498423 100644
              || self.room().is_some_and(|room| room.has_pending_pushes())
      }
  
-@@ -1011,6 +1037,9 @@ fn derive_pending(
-     }
-     let mut next = Vec::with_capacity(order.len() + st.held.len());
-     for message_id in order {
-+        if st.discarded.contains(&message_id) {
-+            continue;
-+        }
-         let attempt = &attempts[&message_id];
-         // No path, or no host: this send is saved and goes when one's back, so that
-         // doesn't count against it. "Not delivered" is for a path that's up and failing.
-@@ -1069,6 +1098,43 @@ fn derive_pending(
-             removable: true,
-         });
-     }
-+    // This device's queue rows that left the queue without reaching the
-+    // transcript (the host let them go unsent): failed, for Retry or Discard.
+@@ -949,6 +975,49 @@ fn command_uploads(payload: &SessionCommandPayload) -> Vec<String> {
+         .collect()
+ }
+ 
++/// This device's queue rows that left the queue without reaching the
++/// transcript (the host let them go unsent), as failed sends for Retry or
++/// Discard. Notes the rows listed now for the next call.
++fn lost_queued_sends(st: &mut CoreState, device_id: &str, now: i64) -> Vec<PendingSend> {
 +    let queued: HashSet<&str> = st.queue.iter().map(|q| q.id.as_str()).collect();
 +    let mut seen = std::mem::take(&mut st.queued_sends);
 +    seen.retain(|id, send| {
@@ -101,32 +93,58 @@ index 9013db9a..9d498423 100644
 +    for item in st.queue.iter().filter(|q| q.issued_by == device_id) {
 +        seen.insert(item.id.clone(), QueuedSend { item: item.clone(), left_at: None });
 +    }
-+    for send in seen.values().filter(|send| send.lost(now)) {
-+        if next.iter().any(|p| p.message_id == send.item.id) {
++    let lost = seen
++        .values()
++        .filter(|send| send.lost(now))
++        .map(|send| {
++            let text = if send.item.attachments.is_empty() {
++                send.item.text.clone()
++            } else {
++                attachments::with_attachments(&send.item.text, &send.item.attachments)
++            };
++            let parsed = attachments::parse_user_message(&text);
++            PendingSend {
++                state: SendState::Failed,
++                message_id: send.item.id.clone(),
++                visible_text: parsed.text,
++                images: parsed.images.into_iter().map(|i| i.path).collect(),
++                text,
++                kind: PendingKind::Run,
++                sent_at_ms: send.item.issued_at,
++                removable: true,
++            }
++        })
++        .collect();
++    st.queued_sends = seen;
++    lost
++}
++
+ /// Own run/steer commands whose message hasn't landed = pending echoes.
+ /// Returns whether the echo set/states changed.
+ /// `held`: the chat's Cloud machine is updating before it answers, so a send
+@@ -1011,6 +1080,9 @@ fn derive_pending(
+     }
+     let mut next = Vec::with_capacity(order.len() + st.held.len());
+     for message_id in order {
++        if st.discarded.contains(&message_id) {
 +            continue;
 +        }
-+        let text = if send.item.attachments.is_empty() {
-+            send.item.text.clone()
-+        } else {
-+            attachments::with_attachments(&send.item.text, &send.item.attachments)
-+        };
-+        let parsed = attachments::parse_user_message(&text);
-+        next.push(PendingSend {
-+            state: SendState::Failed,
-+            message_id: send.item.id.clone(),
-+            visible_text: parsed.text,
-+            images: parsed.images.into_iter().map(|i| i.path).collect(),
-+            text,
-+            kind: PendingKind::Run,
-+            sent_at_ms: send.item.issued_at,
-+            removable: true,
-+        });
+         let attempt = &attempts[&message_id];
+         // No path, or no host: this send is saved and goes when one's back, so that
+         // doesn't count against it. "Not delivered" is for a path that's up and failing.
+@@ -1069,6 +1141,11 @@ fn derive_pending(
+             removable: true,
+         });
+     }
++    for lost in lost_queued_sends(st, device_id, now) {
++        if !next.iter().any(|p| p.message_id == lost.message_id) {
++            next.push(lost);
++        }
 +    }
-+    st.queued_sends = seen;
      let live_ids: HashSet<&str> = next.iter().map(|p| p.message_id.as_str()).collect();
      st.grace_started
          .retain(|id, _| live_ids.contains(id.as_str()));
-@@ -1646,6 +1712,28 @@ impl SessionHandle {
+@@ -1646,6 +1723,28 @@ impl SessionHandle {
          Ok(removed)
      }
  
@@ -155,7 +173,7 @@ index 9013db9a..9d498423 100644
      /// Stop the live turn.
      pub fn interrupt(&self) -> Result<()> {
          let client = self.core.client()?;
-@@ -1841,6 +1929,11 @@ impl SessionHandle {
+@@ -1841,6 +1940,11 @@ impl SessionHandle {
          action: QueueEditAction,
          text: Option<String>,
      ) -> QueueEditFinish {
@@ -167,7 +185,7 @@ index 9013db9a..9d498423 100644
          let mut params = serde_json::json!({
              "chatId": self.core.chat_id,
              "id": lease.row_id,
-@@ -1879,6 +1972,9 @@ impl SessionHandle {
+@@ -1879,6 +1983,9 @@ impl SessionHandle {
              }
              st.queue_actions_pending.insert(id.to_owned());
              st.queue_error = None;
@@ -177,7 +195,7 @@ index 9013db9a..9d498423 100644
          }
          if let Ok(client) = self.core.client() {
              self.core.recompute_composer(&client);
-@@ -1984,6 +2080,21 @@ impl SessionHandle {
+@@ -1984,6 +2091,21 @@ impl SessionHandle {
          let client = self.core.client()?;
          let now = now_ms();
          let device_id = client.config.device_id.clone();
@@ -199,7 +217,7 @@ index 9013db9a..9d498423 100644
          if let Some(live) = client.live() {
              live.store
                  .retry_held_sends(&self.core.chat_id, now)
-@@ -2099,6 +2210,8 @@ mod setup_placeholder_tests {
+@@ -2099,6 +2221,8 @@ mod setup_placeholder_tests {
              setup_placeholder: None,
              pending: Vec::new(),
              grace_started: HashMap::new(),
@@ -208,7 +226,7 @@ index 9013db9a..9d498423 100644
              queue_actions_pending: HashSet::new(),
              queue_error: None,
              last_submitted: None,
-@@ -2203,6 +2316,25 @@ mod setup_placeholder_tests {
+@@ -2203,6 +2327,25 @@ mod setup_placeholder_tests {
          assert!(st.setup_placeholder.is_none());
      }
  
@@ -262,7 +280,7 @@ index 60135c42..8eebcc2b 100644
              .collect(),
          working: snap.working,
 diff --git a/crates/mobile/src/layout/rows.rs b/crates/mobile/src/layout/rows.rs
-index 307b6319..d1d88cdd 100644
+index b2893e1e..eb751a7e 100644
 --- a/crates/mobile/src/layout/rows.rs
 +++ b/crates/mobile/src/layout/rows.rs
 @@ -42,6 +42,8 @@ pub enum RowKind {
@@ -293,7 +311,7 @@ index 307b6319..d1d88cdd 100644
          }
          self.pending.retain(|id, _| live_pending.contains(id));
  
-@@ -933,6 +940,24 @@ fn notice_row(ctx: &mut Ctx, entry_id: &str, part_id: &str, message: &str) -> Ro
+@@ -932,6 +939,24 @@ fn notice_row(ctx: &mut Ctx, entry_id: &str, part_id: &str, message: &str) -> Ro
      }
  }
  
@@ -318,12 +336,11 @@ index 307b6319..d1d88cdd 100644
  fn delegated_lead(kind: zeron_proto::delegation::DelegatingKind, failed: bool) -> &'static str {
      use zeron_proto::delegation::DelegatingKind;
      match (kind, failed) {
-@@ -1314,6 +1339,20 @@ pub(crate) fn place_row(
+@@ -1319,6 +1344,19 @@ pub(crate) fn place_row(
              }
              h
          }
 +        Content::FailedSend { text, message_id } => {
-+            // Right-aligned under the bubble: the words, Retry, Discard.
 +            let (bw, bh) = (px.v(NOTICE_BUTTON_W), px.v(NOTICE_BUTTON));
 +            let gap = px.v(8.0);
 +            if let Some(out) = out {
@@ -339,7 +356,7 @@ index 307b6319..d1d88cdd 100644
          Content::Image { reference } => {
              let side = px.v(IMAGE).min(cw);
              if let Some(out) = out {
-@@ -1490,5 +1529,6 @@ pub(crate) fn content_heap_bytes(content: &Content) -> usize {
+@@ -1495,5 +1533,6 @@ pub(crate) fn content_heap_bytes(content: &Content) -> usize {
          Content::Notice(n) => n.text.p.heap_bytes(),
          Content::Image { reference } => reference.len(),
          Content::Working { .. } | Content::Visual(_) => 0,

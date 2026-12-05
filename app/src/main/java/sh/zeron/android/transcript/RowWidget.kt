@@ -136,8 +136,6 @@ internal fun RowWidget(ctx: RowContext, w: Widget) {
         // re-drawn in TEXT through the moving mask; emitted before 120's
         // disclosure, so the tap target sits on top and keeps the input.
         WidgetKind.Shimmer -> ShimmerWidget(ctx, w)
-        // wave-9 #14 (the error card's button, upstream #967): the screen
-        // routes the action, read at click time like openSubagent.
         is WidgetKind.Action -> ActionButton(
             action = k.action,
             label = k.label,

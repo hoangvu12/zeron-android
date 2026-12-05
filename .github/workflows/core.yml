@@ -120,8 +120,6 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/core-out/host"
           cp target/mobile/libzeron_mobile.so "$GITHUB_WORKSPACE/core-out/host/"
 
-      # The core patches' own tests (README, "Core patches"), whenever the
-      # core is built again (not for a release's core).
       - name: Core patch tests
         if: steps.cache.outputs.cache-hit != 'true' && format('{0}', inputs.host) != 'false'
         working-directory: zeron

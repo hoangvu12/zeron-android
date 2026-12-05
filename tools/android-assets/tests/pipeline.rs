@@ -76,6 +76,15 @@ fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
     files
 }
 
+fn upstream_marks_without_an_extra() -> Vec<String> {
+    std::fs::read_dir(repo_root().join("zeron/assets/icons"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|file| !repo_root().join("icons").join(file).is_file())
+        .filter_map(|file| file.strip_suffix("-mark.svg").map(str::to_owned))
+        .collect()
+}
+
 #[test]
 fn names_skip_rules_and_counts() {
     let out = tempfile::tempdir().unwrap();
@@ -113,17 +122,9 @@ fn names_skip_rules_and_counts() {
         assert!(path.is_file(), "missing {}", expected);
     }
 
-    // The line icons' brand marks and the logo produce nothing, in either
-    // pipeline. (An extra icon of the same name, `icons/github-mark.svg`,
-    // converts like any other extra; a *file* icon named `julia-markdown`
-    // is not a mark.)
-    for entry in std::fs::read_dir(repo_root().join("zeron/assets/icons")).unwrap() {
-        let file = entry.unwrap().file_name().to_string_lossy().into_owned();
-        let extra = repo_root().join("icons").join(&file).is_file();
-        if let Some(stem) = file.strip_suffix("-mark.svg").filter(|_| !extra) {
-            let drawable = res_out.join("drawable").join(format!("zi_{}_mark.xml", stem.replace('-', "_")));
-            assert!(!drawable.exists(), "{} must not exist", drawable.display());
-        }
+    for stem in upstream_marks_without_an_extra() {
+        let drawable = res_out.join("drawable").join(format!("zi_{}_mark.xml", stem.replace('-', "_")));
+        assert!(!drawable.exists(), "{} must not exist", drawable.display());
     }
     for name in snapshot(&res_out).iter().map(|(name, _)| name) {
         assert!(!name.contains("zeron_logo"), "{name} must not exist");

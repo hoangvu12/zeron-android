@@ -211,19 +211,18 @@ class StatusBanner(
     }
 
     /** Retries undelivered sends (the banner's tap, a failed send's Retry). Main thread. */
-    fun retry() = run("retryDelivery") { retryDelivery() }
+    fun retry() = launchLoggingFailure("retryDelivery") { retryDelivery() }
 
     /** Discards the failed send [messageId] (its Discard). Main thread. */
-    fun discard(messageId: String) = run("discardSend") { discardSend(messageId) }
+    fun discard(messageId: String) = launchLoggingFailure("discardSend") { discardSend(messageId) }
 
-    private fun run(what: String, call: suspend () -> Unit) {
+    private fun launchLoggingFailure(what: String, call: suspend () -> Unit) {
         scope.launch {
             try {
                 call()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
-                // iOS swallows the error (`try?`); the log is all it gets.
                 logW("$what failed", t)
             }
             invalidate()

@@ -155,7 +155,7 @@ index 8553483f..c094510a 100644
      }
      RenderedMessage {
 diff --git a/crates/mobile/src/layout/rows.rs b/crates/mobile/src/layout/rows.rs
-index 6c97c47b..307b6319 100644
+index 6c97c47b..b2893e1e 100644
 --- a/crates/mobile/src/layout/rows.rs
 +++ b/crates/mobile/src/layout/rows.rs
 @@ -113,6 +113,10 @@ pub(crate) enum Content {
@@ -169,18 +169,17 @@ index 6c97c47b..307b6319 100644
      Image { reference: String },
      Working { since_ms: Option<i64>, streaming: bool },
      /// An agent visual: its height comes from its worker.
-@@ -418,6 +422,10 @@ impl RowBuilder {
+@@ -418,6 +422,9 @@ impl RowBuilder {
              if zeron_proto::delegation::wake_notice(&text).is_some() {
                  return rows;
              }
-+            // A bare `/compact`: its compaction's divider says it.
-+            if zeron_proto::invocation::invocation_prompt(&text).trim() == "/compact" {
++            if is_bare_compact(&text) {
 +                return rows;
 +            }
              rows.push(Placed { core: Arc::new(self.user_row(ctx, &entry.id, &text, false, workspace)), gap });
              return rows;
          }
-@@ -569,6 +577,23 @@ impl RowBuilder {
+@@ -569,6 +576,23 @@ impl RowBuilder {
                                  gap,
                              });
                          }
@@ -204,7 +203,7 @@ index 6c97c47b..307b6319 100644
                          _ => {}
                      }
                  }
-@@ -1132,6 +1157,47 @@ fn switch_row(ctx: &mut Ctx, entry_id: &str, part_id: &str, from: (&str, Option<
+@@ -1132,6 +1156,53 @@ fn switch_row(ctx: &mut Ctx, entry_id: &str, part_id: &str, from: (&str, Option<
      }
  }
  
@@ -217,6 +216,12 @@ index 6c97c47b..307b6319 100644
 +    } else {
 +        n.to_string()
 +    }
++}
++
++/// A prompt that is `/compact` alone: its compaction's divider stands in
++/// for it.
++fn is_bare_compact(text: &str) -> bool {
++    zeron_proto::invocation::invocation_prompt(text).trim() == "/compact"
 +}
 +
 +/// The compaction divider's words, the desktop's: running, done, or cut off
@@ -252,7 +257,7 @@ index 6c97c47b..307b6319 100644
  /// The message column's width in a viewport `width` wide.
  pub(crate) fn column_width(px: Px, width: f32) -> f32 {
      use geom::*;
-@@ -1186,6 +1252,34 @@ pub(crate) fn place_row(
+@@ -1186,6 +1257,34 @@ pub(crate) fn place_row(
              }
              text.lh
          }
@@ -287,7 +292,7 @@ index 6c97c47b..307b6319 100644
          Content::Notice(n) => {
              // Card: padding, the warning glyph beside the text, and the
              // action button trailing it; text and button centered on each
-@@ -1392,7 +1486,7 @@ pub(crate) fn content_heap_bytes(content: &Content) -> usize {
+@@ -1392,7 +1491,7 @@ pub(crate) fn content_heap_bytes(content: &Content) -> usize {
          Content::User(u) => u.sender.as_ref().map_or(0, |c| c.p.heap_bytes()) + u.text.p.heap_bytes() + u.more.p.heap_bytes() + u.files.iter().map(|(_, n)| n.p.heap_bytes()).sum::<usize>(),
          Content::Tools(t) => super::tools::heap_bytes(t),
          Content::Chip(c) => c.text.p.heap_bytes(),
