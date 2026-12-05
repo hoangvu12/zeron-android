@@ -3,13 +3,6 @@ package sh.zeron.android.sidechats
 import androidx.compose.runtime.Immutable
 import uniffi.zeron_core.InputRequest
 
-/**
- * What a delegated subagent asks the person, read from its own session's
- * open input (iOS `DelegatedAsk`). An approval shows its command as code
- * and is answered "Yes" (Allow once) or "No" (Deny); a question shows its
- * words and, when it is one single-pick question of at most five options,
- * those options as buttons.
- */
 @Immutable
 data class DelegatedAsk(
     val requestId: String,
@@ -34,8 +27,7 @@ data class DelegatedAsk(
             return DelegatedAsk(input.requestId, q.id, false, null, text, if (few) q.options else emptyList())
         }
 
-        /** The first `…` span, trimmed, if there is a non-empty one. */
-        fun backticked(text: String): String? {
+        private fun backticked(text: String): String? {
             val open = text.indexOf('`')
             if (open < 0) return null
             val close = text.indexOf('`', open + 1)

@@ -40,7 +40,7 @@ import sh.zeron.android.sidechats.SideChatCopy
 import sh.zeron.android.sidechats.SideChatFork
 import sh.zeron.android.sidechats.SideChatsAgent
 import sh.zeron.android.sidechats.SideChatsModel
-import sh.zeron.android.sidechats.ClientChildrenSource
+import sh.zeron.android.sidechats.ClientChildChatsSource
 import sh.zeron.android.sidechats.SubagentOpenRequest
 import sh.zeron.android.sidechats.rememberSubagentOpener
 import sh.zeron.android.terminal.TerminalRoute
@@ -55,7 +55,7 @@ import uniffi.zeron_core.CoreClient
  * from the chat's warm handle (`client.session(chatId)`, iOS
  * `sessionSubagents`), each read closing its fresh wrapper. Blocking FFI.
  */
-class ClientSideChatsSource(private val client: () -> CoreClient?, private val chatId: String) : ClientChildrenSource(client) {
+class ClientSideChatsSource(client: () -> CoreClient?, private val chatId: String) : ClientChildChatsSource(client) {
     override fun agents(): List<SideChatsAgent> {
         if (chatId.contains("--sub--")) return emptyList()
         val c = client() ?: return emptyList()
@@ -220,7 +220,12 @@ private fun CompanionsInspectorScreen(route: CompanionsInspectorRoute) {
                 terminals = terminals.map { it.panelRow(app.deviceName(it.ref.deviceId)) },
                 onOpenTerminal = { id -> openTerminal(id) },
                 onCloseTerminal = { id -> terminals.firstOrNull { it.ref.id == id }?.let(app.terminals::close) },
-                onAnswer = { id, ask, label -> model.answer(id, ask, label) { toaster.show(CompanionsCopy.AnswerFailed) } },
+                onAnswer = { id, ask, label, onFailed ->
+                    model.answer(id, ask, label) {
+                        toaster.show(CompanionsCopy.AnswerFailed)
+                        onFailed()
+                    }
+                },
                 onStopChat = { id -> model.stopChat(id) { toaster.show(CompanionsCopy.StopFailed) } },
             )
         }

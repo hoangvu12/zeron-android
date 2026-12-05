@@ -6,7 +6,6 @@ import org.junit.Test
 import uniffi.zeron_core.InputRequest
 import uniffi.zeron_core.UserInputQuestion
 
-/** What a delegated subagent's open input reads as on its companion row (iOS `DelegatedAsk`). Plain JVM. */
 class DelegatedAskTest {
 
     private fun question(text: String, options: List<String> = emptyList(), multi: Boolean = false, id: String = "q") =

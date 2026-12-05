@@ -222,7 +222,6 @@ object ZeronIcons {
     /** SF `checkmark.circle` — Settings notifications. */
     val CheckmarkCircle = ZeronIcon.Vector(R.drawable.zi_check_circle)
 
-    /** SF `checkmark.shield` (a delegated subagent's approval). */
     val CheckmarkShield = ZeronIcon.Vector(R.drawable.zi_shield_check)
 
     /** SF `checkmark.circle.fill` — question options (chosen), core task boxes. */

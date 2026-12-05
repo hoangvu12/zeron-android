@@ -6,7 +6,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import sh.zeron.android.design.PrState
 
-/** A chat waiting on its subagents: its second line says what on (iOS `SessionCell`). Plain JVM. */
 class SessionRowWaitingTest {
 
     private fun vm(waitingOn: List<String>, branch: String? = "main") =

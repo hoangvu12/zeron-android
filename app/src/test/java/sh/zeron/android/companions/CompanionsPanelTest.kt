@@ -32,6 +32,8 @@ import sh.zeron.android.design.glass.MenuItem
 import sh.zeron.android.sessions.SessionRowVM
 import sh.zeron.android.sidechats.AgentState
 import sh.zeron.android.sidechats.DelegatedAsk
+import sh.zeron.android.sidechats.DelegatedChat
+import sh.zeron.android.sidechats.Delegation
 import sh.zeron.android.sidechats.SideChatsAgent
 import sh.zeron.android.sidechats.SideChatsUi
 
@@ -42,7 +44,7 @@ import sh.zeron.android.sidechats.SideChatsUi
  * the agent row texts per state, the action titles ("Forking…" while
  * busy), the subtitle, the + menu, the controller's dismiss-then-open
  * handshake, and the list itself (row taps, an unbound agent not
- * selectable, the action rows, a delegated chat's row and its ask).
+ * selectable, the action rows).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -74,15 +76,9 @@ class CompanionsPanelTest {
     private val unbound = SideChatsAgent(id = "new", docId = null, title = "Just spawned", state = AgentState.Running)
     private val done = SideChatsAgent(id = "done", docId = "engine:v1:k:chat--sub--done", title = "Check CJK line breaking", state = AgentState.Done)
     private val failed = SideChatsAgent(id = "fail", docId = "engine:v1:k:chat--sub--fail", title = "Run the veil matrix", state = AgentState.Failed)
-    private val delegated = SideChatsAgent(
-        id = "child",
-        docId = null,
-        title = "Audit the parser",
-        state = AgentState.Running,
-        kind = "Codex",
-        chatId = "child",
-        deviceName = "Build box",
-        harness = "codex",
+    private val delegated = DelegatedChat(
+        SideChatsAgent(id = "child", docId = null, title = "Audit the parser", state = AgentState.Running, kind = "Codex"),
+        Delegation("child", "Build box", "codex", asks = false),
     )
     private val approval = DelegatedAsk("req", "q", isApproval = true, code = "cargo test", words = null, options = emptyList())
 
@@ -168,7 +164,7 @@ class CompanionsPanelTest {
         assertEquals("Agents, side chats & terminals", CompanionsCopy.subtitle(SideChatsUi()))
         assertEquals("1 agent working", CompanionsCopy.subtitle(SideChatsUi(running = listOf(running))))
         assertEquals("2 agents working", CompanionsCopy.subtitle(SideChatsUi(running = listOf(running), delegated = listOf(delegated))))
-        assertEquals("1 needs you", CompanionsCopy.subtitle(SideChatsUi(running = listOf(running), delegated = listOf(delegated.copy(asks = true)))))
+        assertEquals("1 needs you", CompanionsCopy.subtitle(SideChatsUi(running = listOf(running), delegated = listOf(delegated.copy(delegation = delegated.delegation.copy(asks = true))))))
     }
 
     @Test
@@ -231,7 +227,7 @@ class CompanionsPanelTest {
                         onOpenAgent = { openedAgents += it },
                         onAction = { actions += it },
                         onArchive = { _, done -> done(false) },
-                        onAnswer = { id, ask, label -> answers += Triple(id, ask, label) },
+                        onAnswer = { id, ask, label, _ -> answers += Triple(id, ask, label) },
                         onStopChat = { stopped += it },
                     )
                 }
@@ -270,7 +266,7 @@ class CompanionsPanelTest {
 
     @Test
     fun aDelegatedRowOpensItsChatStopsItAndAllowsItsApprovalWithYes() {
-        val asking = delegated.copy(asks = true)
+        val asking = delegated.copy(delegation = delegated.delegation.copy(asks = true))
         mount(SideChatsUi(delegated = listOf(asking), asks = mapOf("child" to approval)))
         compose.onNodeWithTag("delegated-allow", useUnmergedTree = true).performClick()
         compose.onNodeWithTag("delegated-stop", useUnmergedTree = true).performClick()

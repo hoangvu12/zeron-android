@@ -82,7 +82,7 @@ class SideChatsModelTest {
     }
 
     private fun child(id: String, state: AgentState = AgentState.Running, asks: Boolean = false) =
-        SideChatsAgent(id = id, docId = null, title = "Child $id", state = state, chatId = id, kind = "Codex", asks = asks)
+        SideChatsAgent(id = id, docId = null, title = "Child $id", state = state, kind = "Codex", delegation = Delegation(id, null, "codex", asks))
 
     private val approval = DelegatedAsk("req-1", "q", isApproval = true, code = "cargo test", words = null, options = emptyList())
 
@@ -184,10 +184,7 @@ class SideChatsModelTest {
                 startedAtMs = 2_000L,
             ),
         )
-        assertEquals("engine:v1:k:child", delegated.chatId)
-        assertEquals("Build box", delegated.deviceName)
-        assertEquals("codex", delegated.harness)
-        assertTrue(delegated.asking)
+        assertEquals(Delegation("engine:v1:k:child", "Build box", "codex", asks = true), delegated.delegation)
     }
 
     @Test

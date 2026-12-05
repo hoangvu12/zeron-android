@@ -8,6 +8,7 @@ import sh.zeron.android.design.formatElapsed
 import sh.zeron.android.sessions.SessionRowVM
 import sh.zeron.android.sidechats.AgentState
 import sh.zeron.android.sidechats.DelegatedAsk
+import sh.zeron.android.sidechats.DelegatedChat
 import sh.zeron.android.sidechats.SideChatsAgent
 import sh.zeron.android.sidechats.SideChatsUi
 import sh.zeron.android.sidechats.SubagentFormat
@@ -41,7 +42,7 @@ object CompanionsCopy {
         val asking = ui.askingAgents
         val running = ui.runningAgents
         return when {
-            asking > 0 -> "$asking need${if (asking == 1) "s" else ""} you"
+            asking > 0 -> "$asking ${needs(asking)} you"
             running > 0 -> "$running agent${if (running == 1) "" else "s"} working"
             else -> Subtitle
         }
@@ -63,8 +64,8 @@ sealed interface PanelItem {
         override val key: String get() = "agent:${agent.id}"
     }
 
-    data class Delegated(val agent: SideChatsAgent) : PanelItem {
-        override val key: String get() = "delegated:${agent.chatId}"
+    data class Delegated(val chat: DelegatedChat) : PanelItem {
+        override val key: String get() = "delegated:${chat.chatId}"
     }
 
     data class SideChat(val vm: SessionRowVM) : PanelItem {
@@ -104,8 +105,8 @@ data class PanelTerminal(val id: String, val name: String, val detail: String, v
 }
 
 /**
- * The panel's rows (iOS `reload`): Agents only when there are any, its
- * own spawns live first then newest, then the chats it delegated to; Side chats always — its rows, or the empty line with
+ * The panel's rows (iOS `reload`): Agents only when there are any, live
+ * first then newest; Side chats always — its rows, or the empty line with
  * New side chat and Fork this chat; Terminals always — the chat's
  * [terminals], or the empty line and New terminal (#44). Pure.
  */
@@ -154,49 +155,34 @@ fun agentRowText(agent: SideChatsAgent, nowMs: Long, label: (String, String) -> 
     }
 }
 
-/** How a delegated row's lead word is inked: an approval (warning), a question (accent), a failure (danger). */
-enum class DelegatedTone { Approval, Question, Failed }
+enum class DelegatedState(val lead: String?, val word: String) {
+    Working(null, "working"),
+    NeedsApproval("Needs approval", "needs approval"),
+    HasQuestion("Has a question", "has a question"),
+    Done(null, "done"),
+    Failed("Failed", "failed");
 
-/**
- * What a delegated row shows (iOS `DelegatedAgentCell.configure`): the
- * lead ("Needs approval", "Has a question", "Failed") before its source
- * ("Codex · Build box"), the elapsed time while it runs, and its label.
- */
-data class DelegatedRowText(
-    val lead: String?,
-    val tone: DelegatedTone?,
-    val source: String,
-    val trailing: String?,
-    val a11y: String,
-)
+    companion object {
+        fun of(chat: DelegatedChat, ask: DelegatedAsk?): DelegatedState = when {
+            chat.asking -> if (ask?.isApproval != false) NeedsApproval else HasQuestion
+            chat.running -> Working
+            chat.agent.state == AgentState.Failed -> Failed
+            else -> Done
+        }
+    }
+}
 
-fun delegatedRowText(agent: SideChatsAgent, ask: DelegatedAsk?, nowMs: Long): DelegatedRowText {
-    val approval = ask?.isApproval ?: true
-    val tone = when {
-        agent.asking -> if (approval) DelegatedTone.Approval else DelegatedTone.Question
-        agent.state == AgentState.Failed -> DelegatedTone.Failed
-        else -> null
-    }
-    val lead = when (tone) {
-        DelegatedTone.Approval -> "Needs approval"
-        DelegatedTone.Question -> "Has a question"
-        DelegatedTone.Failed -> "Failed"
-        null -> null
-    }
-    val named = listOfNotNull(agent.kind, agent.deviceName).filter { it.isNotEmpty() }.joinToString(" · ")
-    val source = if (named.isEmpty() && lead == null) (if (agent.running) "Working" else "Finished") else named
-    val word = when {
-        agent.asking -> if (approval) "needs approval" else "has a question"
-        agent.running -> "working"
-        agent.state == AgentState.Failed -> "failed"
-        else -> "done"
-    }
+data class DelegatedRowText(val state: DelegatedState, val source: String, val trailing: String?, val a11y: String)
+
+fun delegatedRowText(chat: DelegatedChat, ask: DelegatedAsk?, nowMs: Long): DelegatedRowText {
+    val state = DelegatedState.of(chat, ask)
+    val named = listOfNotNull(chat.agent.kind, chat.delegation.deviceName).filter { it.isNotEmpty() }.joinToString(" · ")
+    val source = if (named.isEmpty() && state.lead == null) (if (chat.running) "Working" else "Finished") else named
     return DelegatedRowText(
-        lead = lead,
-        tone = tone,
+        state = state,
         source = source,
-        trailing = if (agent.running) SubagentFormat.elapsed(agent.spawnedAtMs, nowMs) else null,
-        a11y = listOf(agent.title, word, named).filter { it.isNotEmpty() }.joinToString(", "),
+        trailing = if (chat.running) SubagentFormat.elapsed(chat.agent.spawnedAtMs, nowMs) else null,
+        a11y = listOf(chat.agent.title, state.word, named).filter { it.isNotEmpty() }.joinToString(", "),
     )
 }
 

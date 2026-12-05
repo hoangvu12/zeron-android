@@ -52,39 +52,53 @@ import sh.zeron.android.design.StatusGlyph
 import sh.zeron.android.design.StatusGlyphKind
 import sh.zeron.android.design.SymbolWeight
 import sh.zeron.android.design.TranscriptPalette
+import sh.zeron.android.design.ZeronIcon
 import sh.zeron.android.design.ZeronIcons
 import sh.zeron.android.design.ZeronTheme
 import sh.zeron.android.design.color
 import sh.zeron.android.design.rememberSmoothRoundedShape
 import sh.zeron.android.design.uiStyle
 import sh.zeron.android.sessions.rememberRowHighlight
-import sh.zeron.android.sidechats.AgentState
 import sh.zeron.android.sidechats.DelegatedAsk
-import sh.zeron.android.sidechats.SideChatsAgent
+import sh.zeron.android.sidechats.DelegatedChat
 import uniffi.zeron_core.ColorRole
 
-/** A pressed answer holds the others until its ask clears or this passes (iOS 4 s). */
 private const val ASK_HOLD_MS = 4_000L
 
-/** The tile, its gap and the row's inset: where the title and the ask start (iOS `textX`). */
-private val TextX = 62.dp
+private val RowInset = 20.dp
+private val TileSide = 30.dp
+private val TileGap = 12.dp
+private val AskStart = RowInset + TileSide + TileGap
 
-/**
- * A chat the session's agent delegated to (iOS `DelegatedAgentCell`): its
- * state tile (working, needs approval, has a question, done, failed), its
- * harness mark and title, "Needs approval · Codex · Build box", the
- * elapsed time and Stop while it runs (a chevron once it ends) — and,
- * while it asks, the ask under it with its answers. Tapping the row opens
- * the chat.
- */
+private class StateLook(val tile: Color, val ink: Color?, val icon: ZeronIcon?, val iconInk: Color)
+
+@Composable
+private fun lookOf(state: DelegatedState): StateLook {
+    val palette = ZeronTheme.palette
+    return when (state) {
+        DelegatedState.NeedsApproval ->
+            StateLook(palette.warning.copy(alpha = 0.14f), palette.warning, ZeronIcons.CheckmarkShield, palette.warning)
+        DelegatedState.HasQuestion ->
+            StateLook(palette.accent.copy(alpha = 0.14f), palette.accent, ZeronIcons.QuestionmarkBubble, palette.accent)
+        DelegatedState.Working -> StateLook(palette.accentSoft, null, null, palette.status.working)
+        DelegatedState.Failed -> StateLook(
+            Color(TranscriptPalette(ZeronTheme.isDark).color(ColorRole.DANGER_WASH)),
+            palette.danger,
+            ZeronIcons.Xmark,
+            palette.danger,
+        )
+        DelegatedState.Done -> StateLook(palette.chip, null, ZeronIcons.Checkmark, palette.status.done)
+    }
+}
+
 @Composable
 internal fun DelegatedAgentRow(
-    agent: SideChatsAgent,
+    chat: DelegatedChat,
     ask: DelegatedAsk?,
     nowMs: Long,
     onOpen: () -> Unit,
     onStop: () -> Unit,
-    onAnswer: (DelegatedAsk, String) -> Unit,
+    onAnswer: (DelegatedAsk, String, onFailed: () -> Unit) -> Unit,
 ) {
     val palette = ZeronTheme.palette
     val ts = LocalTypeScale.current
@@ -93,14 +107,11 @@ internal fun DelegatedAgentRow(
     val highlight = rememberRowHighlight(src)
     val shape = rememberSmoothRoundedShape(16.dp)
     val tileShape = rememberSmoothRoundedShape(8.dp)
-    val text = delegatedRowText(agent, ask, nowMs)
-    val ink = when (text.tone) {
-        DelegatedTone.Approval -> palette.warning
-        DelegatedTone.Question -> palette.accent
-        DelegatedTone.Failed -> palette.danger
-        null -> null
-    }
-    val shownAsk = ask?.takeIf { agent.asking }
+    val text = delegatedRowText(chat, ask, nowMs)
+    val look = lookOf(text.state)
+    val title = chat.agent.title
+    val harness = chat.delegation.harness
+    val shownAsk = ask?.takeIf { chat.asking }
     Column(
         Modifier
             .fillMaxWidth()
@@ -110,40 +121,29 @@ internal fun DelegatedAgentRow(
                 onOpen()
             }
             .semantics { contentDescription = text.a11y }
-            .testTag("companion-delegated-${agent.chatId}"),
+            .testTag("companion-delegated-${chat.chatId}"),
     ) {
         Row(
-            Modifier.fillMaxWidth().height(ts.scaledDp(62f)).padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth().height(ts.scaledDp(62f)).padding(horizontal = RowInset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val tile = when {
-                agent.asking -> (ink ?: palette.warning).copy(alpha = 0.14f)
-                agent.running -> palette.accentSoft
-                agent.state == AgentState.Failed -> Color(TranscriptPalette(ZeronTheme.isDark).color(ColorRole.DANGER_WASH))
-                else -> palette.chip
-            }
-            Box(Modifier.size(30.dp).background(tile, tileShape), contentAlignment = Alignment.Center) {
-                when {
-                    agent.asking -> Icon(
-                        if (text.tone == DelegatedTone.Question) ZeronIcons.QuestionmarkBubble else ZeronIcons.CheckmarkShield,
-                        ink ?: palette.warning,
-                        sizePt = 12f,
-                        weight = SymbolWeight.Bold,
-                    )
-                    agent.running -> StatusGlyph(StatusGlyphKind.Spinner)
-                    agent.state == AgentState.Failed -> Icon(ZeronIcons.Xmark, palette.danger, sizePt = 12f, weight = SymbolWeight.Bold)
-                    else -> Icon(ZeronIcons.Checkmark, palette.status.done, sizePt = 12f, weight = SymbolWeight.Bold)
+            Box(Modifier.size(TileSide).background(look.tile, tileShape), contentAlignment = Alignment.Center) {
+                val icon = look.icon
+                if (icon == null) {
+                    StatusGlyph(StatusGlyphKind.Spinner)
+                } else {
+                    Icon(icon, look.iconInk, sizePt = 12f, weight = SymbolWeight.Bold)
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(TileGap))
             val detailStyle = uiStyle(Face.Sans, ts.scaled(13.5f), palette.secondary)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!agent.harness.isNullOrEmpty()) {
-                        HarnessMark(agent.harness, 15.dp, palette.text)
+                    if (!harness.isNullOrEmpty()) {
+                        HarnessMark(harness, 15.dp, palette.text)
                         Spacer(Modifier.width(6.dp))
                     }
-                    FadingText(agent.title, uiStyle(Face.SansMedium, ts.scaled(16f), palette.text), Modifier.weight(1f))
+                    FadingText(title, uiStyle(Face.SansMedium, ts.scaled(16f), palette.text), Modifier.weight(1f))
                     val trailing = text.trailing
                     if (trailing != null) {
                         Spacer(Modifier.width(10.dp))
@@ -152,7 +152,7 @@ internal fun DelegatedAgentRow(
                             style = uiStyle(
                                 Face.SansMedium,
                                 ts.scaled(13f),
-                                if (agent.asking) palette.tertiary else palette.status.working,
+                                if (chat.asking) palette.tertiary else palette.status.working,
                             ).copy(textAlign = TextAlign.End),
                             maxLines = 1,
                             softWrap = false,
@@ -160,9 +160,9 @@ internal fun DelegatedAgentRow(
                     }
                 }
                 Spacer(Modifier.height(3.dp))
-                FadingText(detailLine(text, ink, palette.tertiary), detailStyle)
+                FadingText(detailLine(text, look.ink, palette.tertiary), detailStyle)
             }
-            if (agent.running) {
+            if (chat.running) {
                 Spacer(Modifier.width(10.dp))
                 Box(
                     Modifier
@@ -172,7 +172,7 @@ internal fun DelegatedAgentRow(
                             feedback.haptic(Haptic.Light)
                             onStop()
                         }
-                        .semantics { contentDescription = "Stop ${agent.title}" }
+                        .semantics { contentDescription = "Stop $title" }
                         .testTag("delegated-stop"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -189,15 +189,15 @@ internal fun DelegatedAgentRow(
             AskCard(
                 shownAsk,
                 onOpen = onOpen,
-                onAnswer = { label -> onAnswer(shownAsk, label) },
-                modifier = Modifier.offset(y = (-4).dp).padding(start = TextX, end = 20.dp, bottom = 12.dp),
+                onAnswer = { label, onFailed -> onAnswer(shownAsk, label, onFailed) },
+                modifier = Modifier.offset(y = (-4).dp).padding(start = AskStart, end = RowInset, bottom = 12.dp),
             )
         }
     }
 }
 
 private fun detailLine(text: DelegatedRowText, ink: Color?, dot: Color): AnnotatedString = buildAnnotatedString {
-    val lead = text.lead
+    val lead = text.state.lead
     if (lead != null && ink != null) {
         withStyle(SpanStyle(color = ink)) { append(lead) }
         if (text.source.isNotEmpty()) withStyle(SpanStyle(color = dot)) { append(" · ") }
@@ -205,15 +205,9 @@ private fun detailLine(text: DelegatedRowText, ink: Color?, dot: Color): Annotat
     append(text.source)
 }
 
-/**
- * The ask under a delegated row (iOS `DelegatedAskView`): an approval's
- * command on a code wash with Deny and Allow once at its end, or a
- * question's words with its options and "Answer in its chat". After a
- * press the answers wait until the ask clears or [ASK_HOLD_MS] pass.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AskCard(ask: DelegatedAsk, onOpen: () -> Unit, onAnswer: (String) -> Unit, modifier: Modifier) {
+private fun AskCard(ask: DelegatedAsk, onOpen: () -> Unit, onAnswer: (String, onFailed: () -> Unit) -> Unit, modifier: Modifier) {
     val palette = ZeronTheme.palette
     val ts = LocalTypeScale.current
     val feedback = LocalFeedback.current
@@ -228,7 +222,7 @@ private fun AskCard(ask: DelegatedAsk, onOpen: () -> Unit, onAnswer: (String) ->
         if (!held) {
             feedback.haptic(Haptic.Select)
             held = true
-            onAnswer(label)
+            onAnswer(label) { held = false }
         }
     }
     Column(modifier.fillMaxWidth().testTag("delegated-ask"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -269,7 +263,6 @@ private fun AskCard(ask: DelegatedAsk, onOpen: () -> Unit, onAnswer: (String) ->
 
 private enum class AskButtonStyle { Primary, Ghost, Choice }
 
-/** iOS `DelegatedAskView.button`: a capsule 30 pt × TypeScale tall, Medium 13.5, 12 dp in. */
 @Composable
 private fun AskButton(title: String, style: AskButtonStyle, enabled: Boolean, tag: String, onClick: () -> Unit) {
     val palette = ZeronTheme.palette

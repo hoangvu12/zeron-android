@@ -506,8 +506,11 @@ class SessionScreenRoute internal constructor(
                 onCloseTerminal = { id ->
                     chatTerminals.firstOrNull { it.ref.id == id }?.let { app?.terminals?.close(it) }
                 },
-                onAnswer = { id, ask, label ->
-                    sideChatsModel?.answer(id, ask, label) { toaster.show(CompanionsCopy.AnswerFailed) }
+                onAnswer = { id, ask, label, onFailed ->
+                    sideChatsModel?.answer(id, ask, label) {
+                        toaster.show(CompanionsCopy.AnswerFailed)
+                        onFailed()
+                    }
                 },
                 onStopChat = { id -> sideChatsModel?.stopChat(id) { toaster.show(CompanionsCopy.StopFailed) } },
                 onArchive = { id, onAccepted ->

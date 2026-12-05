@@ -148,7 +148,7 @@ fun CompanionsOverlay(
     terminals: List<PanelTerminal> = emptyList(),
     onOpenTerminal: (terminalId: String) -> Unit = {},
     onCloseTerminal: (terminalId: String) -> Unit = {},
-    onAnswer: (chatId: String, DelegatedAsk, label: String) -> Unit,
+    onAnswer: (chatId: String, DelegatedAsk, label: String, onFailed: () -> Unit) -> Unit,
     onStopChat: (chatId: String) -> Unit,
 ) {
     if (!controller.showing) return
@@ -269,7 +269,7 @@ internal fun CompanionsList(
     terminals: List<PanelTerminal> = emptyList(),
     onOpenTerminal: (String) -> Unit = {},
     onCloseTerminal: (String) -> Unit = {},
-    onAnswer: (chatId: String, DelegatedAsk, label: String) -> Unit,
+    onAnswer: (chatId: String, DelegatedAsk, label: String, onFailed: () -> Unit) -> Unit,
     onStopChat: (chatId: String) -> Unit,
 ) {
     val rows = remember(ui, terminals) { panelItems(ui, terminals) }
@@ -327,15 +327,14 @@ internal fun CompanionsList(
                     )
                 }
                 is PanelItem.Delegated -> {
-                    val agent = item.agent
-                    val chatId = agent.chatId.orEmpty()
+                    val chat = item.chat
                     DelegatedAgentRow(
-                        agent = agent,
-                        ask = ui.asks[chatId],
+                        chat = chat,
+                        ask = ui.asks[chat.chatId],
                         nowMs = now,
-                        onOpen = { openChat(chatId) },
-                        onStop = { stopChat(chatId) },
-                        onAnswer = { ask, label -> answer(chatId, ask, label) },
+                        onOpen = { openChat(chat.chatId) },
+                        onStop = { stopChat(chat.chatId) },
+                        onAnswer = { ask, label, onFailed -> answer(chat.chatId, ask, label, onFailed) },
                     )
                 }
                 is PanelItem.SideChat -> {

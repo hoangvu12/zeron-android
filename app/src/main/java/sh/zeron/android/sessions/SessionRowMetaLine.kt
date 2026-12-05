@@ -174,9 +174,6 @@ fun SessionRowMetaLine(vm: SessionRowVM, modifier: Modifier = Modifier) {
         // 37's slot: bounded max width/height (min 0).
         val w = c.maxWidth
         val h = c.maxHeight
-        // The badge (or "+N more") at its intrinsic size (ticket 12 measures
-        // the label), right-aligned to the slot's end — the same point as
-        // the row's W − 20, since the slot ends there.
         val bp = measurables.getOrNull(1)?.measure(Constraints())
         val bx = bp?.let { w - it.width }
         val textW = if (bx != null) {

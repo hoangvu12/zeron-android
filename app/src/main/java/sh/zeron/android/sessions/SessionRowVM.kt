@@ -46,11 +46,8 @@ data class SessionRowVM(
     val waiting: Boolean = false,
     /** …on a process its agent said it waits on: Stop Waiting is offered. */
     val canStopWaiting: Boolean = false,
-    /** The first thing it waits on ("Codex · Build box · Audit the parser"), for its second line. */
     val waitingOn: String? = null,
-    /** How many more it waits on ("+1 more"). */
     val waitingMore: Int = 0,
-    /** A chat its parent's agent delegated to: one of the parent's subagents, not a side chat. */
     val delegated: Boolean = false,
     /** Asleep until then, Unix ms (Activity's Asleep). */
     val sleepUntilMs: Long? = null,

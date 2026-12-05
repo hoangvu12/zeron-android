@@ -70,7 +70,6 @@ enum class CompanionSection { Agents, SideChats, Terminals }
 data class CompanionCounts(
     val agents: Int = 0,
     val runningAgents: Int = 0,
-    /** Delegated subagents asking the person something. */
     val askingAgents: Int = 0,
     val sideChats: Int = 0,
     val terminals: Int = 0,
@@ -79,17 +78,16 @@ data class CompanionCounts(
     /** Nothing alongside: the strip shows no chip. */
     val isEmpty: Boolean get() = agents == 0 && sideChats == 0 && terminals == 0
 
-    /** The agents chip: "N need(s) you" while any ask, "N working" while any run, else the total (iOS `apply`). */
     val agentsText: String
         get() = when {
-            askingAgents > 0 -> "$askingAgents need${if (askingAgents == 1) "s" else ""} you"
+            askingAgents > 0 -> "$askingAgents ${needs(askingAgents)} you"
             runningAgents > 0 -> "$runningAgents working"
             else -> "$agents"
         }
 
     val agentsLabel: String
         get() = when {
-            askingAgents > 0 -> "$askingAgents subagent${if (askingAgents == 1) "" else "s"} need${if (askingAgents == 1) "s" else ""} you"
+            askingAgents > 0 -> "$askingAgents subagent${if (askingAgents == 1) "" else "s"} ${needs(askingAgents)} you"
             runningAgents > 0 -> "$runningAgents subagents working"
             else -> "$agents subagents"
         }
@@ -98,6 +96,8 @@ data class CompanionCounts(
 
     val terminalsLabel: String get() = "$terminals terminals"
 }
+
+internal fun needs(count: Int): String = if (count == 1) "needs" else "need"
 
 /** The chip's leading art. */
 private sealed interface ChipArt {
@@ -169,12 +169,6 @@ private fun ChipSlot(visible: Boolean, content: @Composable () -> Unit) {
     }
 }
 
-/**
- * One chip (iOS `CompanionChip`): a 30 dp interactive glass capsule, 11 dp
- * side insets, the art (a 12 dp spinner, or a 15 dp glyph in `secondary`),
- * the count in Medium 13 (`text` while spinning, else `secondary`; [tint]
- * overrides both), and an optional 7 dp [dot]. 0.7 alpha while pressed; one TalkBack button.
- */
 @Composable
 private fun CompanionChip(
     art: ChipArt,
@@ -242,8 +236,7 @@ const val CompanionsButtonLabel = "Agents, side chats and terminals"
  * `SessionViewController.swift:56-60, 312-318`): always shown, a 44 dp
  * glass circle with `square.stack.3d.up`, and an accent badge with the
  * running-agent count in white while agents run (violet like the working
- * glyphs: a running agent isn't an alert). While delegated subagents ask,
- * the badge is amber with how many ask (black on dark's bright amber).
+ * glyphs: a running agent isn't an alert).
  */
 @Composable
 fun CompanionsButton(counts: CompanionCounts, onClick: () -> Unit, modifier: Modifier = Modifier) {

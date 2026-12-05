@@ -49,18 +49,9 @@ data class SideChatsAgent(
     val kind: String? = null,
     /** When the spawning reply was written (epoch ms). */
     val spawnedAtMs: Long = 0L,
-    /** A chat its agent delegated to: opened, stopped and answered as a chat of its own. */
-    val chatId: String? = null,
-    /** A delegated chat's device, when it isn't the parent's. */
-    val deviceName: String? = null,
-    /** A delegated chat's harness, for its mark. */
-    val harness: String? = null,
-    /** A delegated chat asks the person something. */
-    val asks: Boolean = false,
+    val delegation: Delegation? = null,
 ) {
     val running: Boolean get() = state == AgentState.Running
-
-    val asking: Boolean get() = asks && running
 
     companion object {
         /** Every spawn counts (#40), with or without a doc yet; only one with a doc opens. */
@@ -73,12 +64,21 @@ data class SideChatsAgent(
             model = info.model,
             kind = info.kind,
             spawnedAtMs = info.startedAtMs,
-            chatId = info.chatId,
-            deviceName = info.deviceName,
-            harness = info.harness,
-            asks = info.asks,
+            delegation = info.chatId?.let { Delegation(it, info.deviceName, info.harness, info.asks) },
         )
     }
+}
+
+@Immutable
+data class Delegation(val chatId: String, val deviceName: String?, val harness: String?, val asks: Boolean)
+
+@Immutable
+data class DelegatedChat(val agent: SideChatsAgent, val delegation: Delegation) {
+    val chatId: String get() = delegation.chatId
+
+    val running: Boolean get() = agent.running
+
+    val asking: Boolean get() = delegation.asks && agent.running
 }
 
 /** The FFI lifecycle → [AgentState]. Exhaustive: a new case fails to compile. */
@@ -97,9 +97,7 @@ data class SideChatsUi(
     val chats: List<SessionRowVM> = emptyList(),
     /** Finished (done or failed) subagents, newest spawn first. */
     val finished: List<SideChatsAgent> = emptyList(),
-    /** The chats its agent delegated to, oldest first (as the core lists them), after its own spawns. */
-    val delegated: List<SideChatsAgent> = emptyList(),
-    /** What each asking delegated chat asks, by chat id. */
+    val delegated: List<DelegatedChat> = emptyList(),
     val asks: Map<String, DelegatedAsk> = emptyMap(),
     /** The chat is itself a side chat: its siblings live with the parent, so the strip counts none. */
     val isSideChat: Boolean = false,
@@ -126,12 +124,12 @@ data class SideChatsUi(
     companion object {
         /**
          * The sections from one pull: the spawn chips split by lifecycle,
-         * each newest first (the chips arrive in spawn order), the
-         * delegated chats in the core's order, and the children as the
-         * workspace orders them, less the delegated ones. Pure.
+         * each newest first (the chips arrive in spawn order), and the
+         * children as the workspace orders them. Pure.
          */
         fun of(agents: List<SideChatsAgent>, children: List<SessionRowVM>, isSideChat: Boolean = false): SideChatsUi {
-            val (delegated, spawned) = agents.partition { it.chatId != null }
+            val spawned = agents.filter { it.delegation == null }
+            val delegated = agents.mapNotNull { a -> a.delegation?.let { DelegatedChat(a, it) } }
             return SideChatsUi(
                 running = spawned.filter { it.running }.asReversed(),
                 chats = children.filter { !it.delegated },
@@ -149,7 +147,6 @@ data class SideChatsUi(
  * this. Blocking FFI — the model calls it on its IO dispatcher only.
  */
 interface SideChatsSource {
-    /** The subagents the chat's open transcript spawned, in spawn order, then the chats it delegated to. */
     fun agents(): List<SideChatsAgent>
 
     /**
@@ -161,22 +158,14 @@ interface SideChatsSource {
     /** Whether [chatId] is itself a side chat (its row has a parent). */
     fun isSideChat(chatId: String): Boolean = false
 
-    /** What delegated chat [chatId] asks, read from its own session. */
     fun ask(chatId: String): DelegatedAsk?
 
-    /** Answers [ask] of delegated chat [chatId] with [label]. Throws when it doesn't land. */
     fun answer(chatId: String, ask: DelegatedAsk, label: String)
 
-    /** Stops delegated chat [chatId] (its own interrupt). Throws when it doesn't land. */
     fun stop(chatId: String)
 }
 
-/**
- * A [SideChatsSource] over the client: the workspace's children of the
- * chat, and the delegated chats' own sessions (opened when not warm, each
- * wrapper closed after use; the core's warm cache lets them go).
- */
-abstract class ClientChildrenSource(private val client: () -> CoreClient?) : SideChatsSource {
+abstract class ClientChildChatsSource(protected val client: () -> CoreClient?) : SideChatsSource {
     override fun children(parentChatId: String): List<SessionRowVM> =
         client()?.childSessions(parentChatId).orEmpty()
             .filter { !it.archived }
@@ -203,15 +192,10 @@ abstract class ClientChildrenSource(private val client: () -> CoreClient?) : Sid
     }
 }
 
-/**
- * The live [SideChatsSource]: the spawn chips of the route's own open
- * handle (the chip IS the index — no listing RPC) and the workspace's
- * children of the chat.
- */
 class CoreSideChatsSource(
     client: () -> CoreClient?,
     private val handle: SessionHandle,
-) : ClientChildrenSource(client) {
+) : ClientChildChatsSource(client) {
     override fun agents(): List<SideChatsAgent> = handle.subagents().map { SideChatsAgent.from(it) }
 }
 
@@ -224,9 +208,7 @@ class CoreSideChatsSource(
  * `SessionChanged` for the chat moves the spawn chips, a
  * `WorkspaceChanged` the children — both reach the same refresh), the
  * pulls run on [io], and [ui] is written from [scope]'s dispatcher (main
- * in production). A failed pull keeps the previous rows. While a delegated
- * chat asks, the model also listens for that chat's own changes and reads
- * its ask into [SideChatsUi.asks].
+ * in production). A failed pull keeps the previous rows.
  *
  * [start] once when the screen first composes; [stop] on the route's
  * release (idempotent; a stopped model never restarts).
@@ -272,15 +254,13 @@ class SideChatsModel(
         if (!stopped) trigger.trySend(Unit)
     }
 
-    /** Answers delegated chat [chatId]'s [ask] with [label] off main; [onFailed] on main when it doesn't land. */
     fun answer(chatId: String, ask: DelegatedAsk, label: String, onFailed: () -> Unit) =
-        land("answer subagent failed", onFailed) { source.answer(chatId, ask, label) }
+        callChild("answer subagent failed", onFailed) { source.answer(chatId, ask, label) }
 
-    /** Stops delegated chat [chatId] off main; [onFailed] on main when it doesn't land. */
     fun stopChat(chatId: String, onFailed: () -> Unit) =
-        land("stop subagent failed", onFailed) { source.stop(chatId) }
+        callChild("stop subagent failed", onFailed) { source.stop(chatId) }
 
-    private fun land(what: String, onFailed: () -> Unit, call: () -> Unit) {
+    private fun callChild(what: String, onFailed: () -> Unit, call: () -> Unit) {
         scope.launch {
             try {
                 withContext(io) { call() }
@@ -314,7 +294,7 @@ class SideChatsModel(
             withContext(io) {
                 val ui = SideChatsUi.of(source.agents(), source.children(parentChatId), source.isSideChat(parentChatId))
                 val asks = ui.delegated.filter { it.asking }.mapNotNull { a ->
-                    val id = a.chatId ?: return@mapNotNull null
+                    val id = a.chatId
                     val ask = try {
                         source.ask(id)
                     } catch (cancelled: CancellationException) {
@@ -333,7 +313,7 @@ class SideChatsModel(
             logW("side chats refresh failed", t)
             return
         }
-        listenToAskers(next.delegated.filter { it.asking }.mapNotNullTo(HashSet()) { it.chatId })
+        listenToAskers(next.delegated.filter { it.asking }.mapTo(HashSet()) { it.chatId })
         _ui.value = next
     }
 
