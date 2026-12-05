@@ -16,8 +16,6 @@ import org.junit.Before
 import org.junit.Test
 import uniffi.zeron_core.AuthTokens
 import uniffi.zeron_core.ClientEvent
-import uniffi.zeron_core.NoHandle
-import uniffi.zeron_core.TranscriptView
 
 /** Fills nothing; distinguishes filler types for [SessionController.filler]. */
 private class NoopFiller : ChromeFiller {
@@ -27,14 +25,6 @@ private class NoopFiller : ChromeFiller {
 /** A filler type no test ever registers (the null branch of [SessionController.filler]). */
 private class UnregisteredFiller : ChromeFiller {
     override fun fill(chrome: SessionChrome, input: ChromeInput) = chrome
-}
-
-private class WorkspaceCountingView : TranscriptView(NoHandle) {
-    var workspaceChanges = 0
-
-    override fun workspaceChanged() {
-        workspaceChanges++
-    }
 }
 
 /** Records every bind/fill and appends `/<tag>` to the subtitle. */
@@ -189,18 +179,19 @@ class SessionControllerTest {
     @Test
     fun workspaceChangedReachesTheAttachedTranscriptAndSessionChangedDoesNot() = runTest {
         val hub = syncHub()
-        val controller = newController(FakeSessionCore(), hub = hub)
-        val view = WorkspaceCountingView()
+        val core = FakeSessionCore()
+        val controller = newController(core, hub = hub)
+        val view = fakeTranscriptView()
         controller.attach(view)
         advanceUntilIdle()
 
         hub.onClientEvent(ClientEvent.SessionChanged("chat-a", 2uL))
         advanceUntilIdle()
-        assertEquals(0, view.workspaceChanges)
+        assertTrue(core.transcriptWorkspaceChanges.isEmpty())
 
         hub.onClientEvent(ClientEvent.WorkspaceChanged(2uL))
         advanceUntilIdle()
-        assertEquals(1, view.workspaceChanges)
+        assertEquals(listOf(view), core.transcriptWorkspaceChanges)
     }
 
     @Test

@@ -245,6 +245,12 @@ internal class FakeSessionCore(
         visualSources += Triple(view, deviceId, pixelScale)
     }
 
+    val transcriptWorkspaceChanges = mutableListOf<TranscriptView>()
+
+    override fun transcriptWorkspaceChanged(view: TranscriptView) {
+        transcriptWorkspaceChanges += view
+    }
+
     override fun setViewAttached(attached: Boolean) {
         callLog += "setViewAttached($attached)"
     }

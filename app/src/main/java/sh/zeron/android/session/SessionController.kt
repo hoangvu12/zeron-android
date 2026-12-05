@@ -348,7 +348,7 @@ class SessionController private constructor(
 
     private fun transcriptWorkspaceChanged() {
         try {
-            attachedView.get()?.workspaceChanged()
+            attachedView.get()?.let(core::transcriptWorkspaceChanged)
         } catch (t: Throwable) {
             logFailure("transcript workspaceChanged failed", t)
         }

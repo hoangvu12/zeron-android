@@ -69,6 +69,8 @@ interface SessionCore {
      */
     fun setVisualSource(view: TranscriptView, deviceId: String, pixelScale: Float) {}
 
+    fun transcriptWorkspaceChanged(view: TranscriptView) {}
+
     /** `SessionHandle.setViewAttached(attached)`. */
     fun setViewAttached(attached: Boolean)
 
@@ -108,6 +110,8 @@ class CoreSessionCore(
 
     override fun setVisualSource(view: TranscriptView, deviceId: String, pixelScale: Float) =
         view.setVisualSource(client, deviceId, pixelScale)
+
+    override fun transcriptWorkspaceChanged(view: TranscriptView) = view.workspaceChanged()
 
     override fun setViewAttached(attached: Boolean) = handle.setViewAttached(attached)
 
