@@ -56,6 +56,7 @@ class QuestionsChromeFillerTest {
         val request = InputRequest(
             entryId = "e1",
             requestId = "r",
+            isApproval = false,
             questions = listOf(wireQuestion()),
         )
         val filled = filler.fill(SessionChrome(), input(request))
@@ -85,6 +86,7 @@ class QuestionsChromeFillerTest {
         val request = InputRequest(
             entryId = "e",
             requestId = "r",
+            isApproval = false,
             questions = listOf(wireQuestion(prefill = null, multiline = false)),
         )
         val question = filler.fill(SessionChrome(), input(request)).questions!!.items.single()
@@ -97,6 +99,7 @@ class QuestionsChromeFillerTest {
         val request = InputRequest(
             entryId = "e",
             requestId = "r2",
+            isApproval = false,
             questions = listOf(
                 wireQuestion(id = "q-sync", question = "Which sync strategy?"),
                 wireQuestion(id = "q-gates", question = "Which suites?", multiSelect = false),
@@ -118,7 +121,7 @@ class QuestionsChromeFillerTest {
             questions = SessionChrome.Questions("old", emptyList()),
             queue = listOf(SessionChrome.QueuedItem("q1", "text", null)),
         )
-        val filled = filler.fill(chrome, input(InputRequest("e", "r", listOf(wireQuestion()))))
+        val filled = filler.fill(chrome, input(InputRequest("e", "r", listOf(wireQuestion()), false)))
         assertEquals("only questions changed", chrome, filled.copy(questions = chrome.questions))
     }
 }

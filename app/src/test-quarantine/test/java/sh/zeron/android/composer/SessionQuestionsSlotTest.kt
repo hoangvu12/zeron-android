@@ -374,6 +374,7 @@ class SessionQuestionsSlotTest {
             openInput = InputRequest(
                 entryId = "e1",
                 requestId = "r2",
+                isApproval = false,
                 questions = listOf(
                     UserInputQuestion(
                         id = "q-sync",

@@ -1,6 +1,6 @@
 # zeron-android — Spec
 
-Status: draft for review · Zeron pin: v0.3.7 · Last updated: 2026-11-16 · Roadmap: #67
+Status: draft for review · Zeron pin: v0.3.23 · Last updated: 2026-11-16 · Roadmap: #67
 
 ## 1. Goal
 
@@ -24,8 +24,8 @@ tablet/foldable layouts, notifications.
 
 - Patching Zeron's Rust core or edge. The core is consumed as-is from the
   submodule. If a gap truly needs a core/edge change it becomes an upstream PR
-  ticket, never a fork-only patch. The one exception is D15's agent-message
-  parsing (`core-patches/`).
+  ticket, never a fork-only patch. The one exception is D15's Auto access wire
+  form (`core-patches/`).
 - iOS-only surfaces: Live Activity / Dynamic Island (→ an ongoing call
   notification), iPhone Duo-specific code (→ Android foldable handling), the
   iOS debug transcript lab.
@@ -62,7 +62,7 @@ tablet/foldable layouts, notifications.
 ### 4.1 Repository
 
 ```
-zeron/          submodule → zeronsh/zeron, pinned to a release tag (v0.3.7)
+zeron/          submodule → zeronsh/zeron, pinned to a release tag (v0.3.23)
 app/            the Android app (package sh.zeron.android)
 buildSrc/       Gradle helpers (prebuilt-core import, assets, fonts, chimes, licences)
 tools/          android-assets: SVG → VectorDrawable / PNG (vendored from Roboco)
@@ -146,7 +146,7 @@ docs/port/      the five iOS → Android gap audits (row IDs referenced by ticke
 | D12 | Demo, dev credentials and routes are debug launch extras only, as on iOS (no "Explore the demo" button) | decided (owner) |
 | D13 | Voice in scope: WebRTC (`io.github.webrtc-sdk:android`), microphone foreground service + CallStyle notification as the Live Activity stand-in | decided (owner) |
 | D14 | Visual shaders/3D need Vulkan; devices without it get the core's software fallback / error state | decided (owner) |
-| D15 | The phone core reads child reports, parent→child messages and Zeron notes the way the v3 nightly desktop writes them: the nightly's `crates/proto/src/agent_messages.rs` changes ride on the pinned tag as `core-patches/0001-nightly-agent-messages.patch` (pure string parsing, nothing on the wire) | decided (owner) |
+| D15 | The phone core reads and writes Auto access the way the v3 nightly's engines put it on the wire (`access: "supervised"` plus `autoAccess: true`): the `crates/proto` part of the nightly's `patches/0020-auto-mode-old-peers.patch` rides on the pinned tag as `core-patches/0001-auto-access-wire.patch`, so a model or reasoning change from the phone keeps an Auto chat Auto. It replaces the nightly agent-message parsing patch, which the nightly turned off for upstream's background delegation (#1597) | decided (core-bump brief, 2026-12-05) |
 | D16 | 30 s into the background the core closes its sockets (`onBackgroundIdle`, upstream Android), except during a live voice call or the delivery hold. The run-watch service gets no exception: its notification stops updating until the app is opened | decided (owner) |
 
 ## 6. Milestones
