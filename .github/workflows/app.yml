@@ -127,6 +127,9 @@ jobs:
       - name: Unit tests
         run: ./gradlew --stacktrace :app:testDebugUnitTest -PzeronCoreDir="$GITHUB_WORKSPACE/core-out"
 
+      - name: Asset generator tests
+        run: cargo test --locked --manifest-path tools/android-assets/Cargo.toml
+
   # #66: R8 runs on every pull request, so a keep-rule break (JNA, UniFFI,
   # WebRTC) shows here, not on a release tag. The release variant exactly as
   # the Release workflow builds it — minified, resources shrunk, arm64 —
