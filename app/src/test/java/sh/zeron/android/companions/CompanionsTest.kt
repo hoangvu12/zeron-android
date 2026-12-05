@@ -40,6 +40,7 @@ class CompanionsTest {
         val asking = CompanionCounts(agents = 3, runningAgents = 2, askingAgents = 2)
         assertEquals("2 need you", asking.agentsText)
         assertEquals("2 subagents need you", asking.agentsLabel)
+        assertEquals("1 needs you", asking.copy(askingAgents = 1).agentsText)
     }
 
     @Test

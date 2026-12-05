@@ -324,13 +324,13 @@ class SideChatsModelTest {
             io = dispatcher,
         )
         var failures = 0
-        model.answer("c1", approval, DelegatedAsk.ALLOW) { failures++ }
+        model.answer("c1", approval, DelegatedAsk.DENY) { failures++ }
         advanceUntilIdle()
-        assertEquals(listOf("c1:req-1:Yes"), source.answered)
+        assertEquals(listOf("c1:req-1:No"), source.answered)
         assertEquals(0, failures)
 
         source.fail = true
-        model.answer("c1", approval, DelegatedAsk.DENY) { failures++ }
+        model.answer("c1", approval, DelegatedAsk.ALLOW) { failures++ }
         advanceUntilIdle()
         assertEquals(1, failures)
         model.stop()
