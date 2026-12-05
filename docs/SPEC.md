@@ -1,6 +1,6 @@
 # zeron-android — Spec
 
-Status: draft for review · Zeron pin: v0.3.23 · Last updated: 2026-11-16 · Roadmap: #67
+Status: draft for review · Zeron pin: v0.3.23 · Last updated: 2026-12-05 · Roadmap: #67
 
 ## 1. Goal
 
@@ -16,7 +16,8 @@ and port everything iOS has gained or Roboco dropped.
 
 Scope is **everything the current iOS app has**: sign-in and onboarding,
 sessions, transcript, composer, model picker, new session (device + Cloud),
-companions (subagents, side chats, terminals), agent visuals, LaTeX math,
+companions (subagents, including the chats an agent delegated to in the
+background and what they ask, side chats, terminals), agent visuals, LaTeX math,
 Cloud / GitHub / billing, providers and agent accounts, voice, settings,
 tablet/foldable layouts, notifications.
 

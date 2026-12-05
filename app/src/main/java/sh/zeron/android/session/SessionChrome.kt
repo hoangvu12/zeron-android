@@ -57,6 +57,8 @@ data class SessionChrome(
      * known yet.
      */
     val sideChatParent: String? = null,
+    /** A side chat its parent's agent delegated to: the bar reads "Subagent" instead. */
+    val delegated: Boolean = false,
     /** What to say in place of an empty transcript (`composer.transcriptLoad`), if anything. */
     val emptyNotice: EmptyNotice? = null,
 ) {
@@ -169,7 +171,8 @@ data class SessionChrome(
  * - `running` = `turnRunning && canInterrupt` (Stop shows only when a
  *   stop can land);
  * - `canSteer` / `uploadProgress` / `error` straight from the composer state;
- * - `sideChatParent` = [parentTitle] for a side chat (#33);
+ * - `sideChatParent` = [parentTitle] for a side chat (#33), `delegated`
+ *   from the row;
  * - `emptyNotice` from `transcriptLoad` (`CoreSessionSource.swift:167-173`).
  *
  * Pure; unit-tested against the ticket's worked-examples table.
@@ -188,6 +191,7 @@ internal fun baseChrome(c: ComposerState, row: SessionRow?, parentTitle: String?
         uploadProgress = c.transferProgress,
         error = c.queueError,
         sideChatParent = if (row?.parentChatId != null) parentTitle.orEmpty() else null,
+        delegated = row?.delegated == true,
         emptyNotice = SessionChrome.EmptyNotice.of(c.transcriptLoad),
     )
 }

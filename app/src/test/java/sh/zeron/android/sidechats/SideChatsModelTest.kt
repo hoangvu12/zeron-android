@@ -57,6 +57,8 @@ class SideChatsModelTest {
         var fail = false
         var pulls = 0
         val parents = mutableListOf<String>()
+        var asks: Map<String, DelegatedAsk> = emptyMap()
+        val answered = mutableListOf<String>()
 
         override fun agents(): List<SideChatsAgent> {
             pulls++
@@ -68,7 +70,21 @@ class SideChatsModelTest {
             parents += parentChatId
             return children
         }
+
+        override fun ask(chatId: String): DelegatedAsk? = asks[chatId]
+
+        override fun answer(chatId: String, ask: DelegatedAsk, label: String) {
+            if (fail) error("the engine is gone")
+            answered += "$chatId:${ask.requestId}:$label"
+        }
+
+        override fun stop(chatId: String) {}
     }
+
+    private fun child(id: String, state: AgentState = AgentState.Running, asks: Boolean = false) =
+        SideChatsAgent(id = id, docId = null, title = "Child $id", state = state, chatId = id, kind = "Codex", asks = asks)
+
+    private val approval = DelegatedAsk("req-1", "q", isApproval = true, code = "cargo test", words = null, options = emptyList())
 
     // ------------------------------------------------------------ the sections
 
@@ -99,6 +115,22 @@ class SideChatsModelTest {
         assertEquals(2, ui.companions.agents)
         assertEquals(1, ui.companions.runningAgents)
         assertEquals(1, ui.companions.sideChats)
+    }
+
+    @Test
+    fun delegatedChatsAreSubagentsAfterTheSpawnsNeverSideChats() {
+        val ui = SideChatsUi.of(
+            listOf(agent("a", AgentState.Done), child("c1"), child("c2", asks = true), child("c3", AgentState.Done, asks = true)),
+            listOf(chat("x"), chat("c1").copy(delegated = true)),
+        )
+        assertEquals(listOf("c1", "c2", "c3"), ui.delegated.map { it.chatId })
+        assertEquals(listOf("a"), ui.finished.map { it.id })
+        assertEquals("the delegated child isn't a side chat", listOf("x"), ui.chats.map { it.id })
+        assertEquals(4, ui.companions.agents)
+        assertEquals(2, ui.companions.runningAgents)
+        assertEquals("a finished child's stale ask doesn't count", 1, ui.companions.askingAgents)
+        assertEquals("1 needs you", ui.companions.agentsText)
+        assertEquals("1 subagent needs you", ui.companions.agentsLabel)
     }
 
     @Test
@@ -136,6 +168,26 @@ class SideChatsModelTest {
             mirrored,
         )
         assertTrue(mirrored.running)
+        val delegated = SideChatsAgent.from(
+            SubagentRow(
+                id = "engine:v1:k:child",
+                chatId = "engine:v1:k:child",
+                deviceName = "Build box",
+                harness = "codex",
+                asks = true,
+                docId = null,
+                title = "Audit the parser",
+                model = null,
+                kind = "Codex",
+                state = SubagentState.RUNNING,
+                tail = null,
+                startedAtMs = 2_000L,
+            ),
+        )
+        assertEquals("engine:v1:k:child", delegated.chatId)
+        assertEquals("Build box", delegated.deviceName)
+        assertEquals("codex", delegated.harness)
+        assertTrue(delegated.asking)
     }
 
     @Test
@@ -224,6 +276,66 @@ class SideChatsModelTest {
         assertEquals(2, source.pulls)
         assertEquals("the rows stay", 1, model.ui.value.running.size)
         assertEquals(listOf("side chats refresh failed"), errors)
+        model.stop()
+    }
+
+    @Test
+    fun anAskingChildsAskIsReadAndFollowsThatChatsOwnChanges() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val hub = SessionEventHub(post = { it.run() })
+        val source = FakeSource().apply {
+            agents = listOf(child("c1", asks = true), child("c2"))
+            asks = mapOf("c1" to approval, "c2" to approval)
+        }
+        val model = SideChatsModel(
+            parentChatId = "engine:v1:k:chat",
+            source = source,
+            hub = hub,
+            scope = CoroutineScope(SupervisorJob() + dispatcher),
+            io = dispatcher,
+        )
+        model.start()
+        advanceUntilIdle()
+        assertEquals("only a child that asks is read", mapOf("c1" to approval), model.ui.value.asks)
+
+        val next = approval.copy(requestId = "req-2")
+        source.asks = mapOf("c1" to next)
+        hub.onClientEvent(ClientEvent.ComposerChanged(chatId = "c1", revision = 2uL))
+        advanceUntilIdle()
+        assertEquals(mapOf("c1" to next), model.ui.value.asks)
+
+        source.agents = listOf(child("c1"), child("c2"))
+        model.invalidate()
+        advanceUntilIdle()
+        assertTrue(model.ui.value.asks.isEmpty())
+        val pulls = source.pulls
+        hub.onClientEvent(ClientEvent.ComposerChanged(chatId = "c1", revision = 3uL))
+        advanceUntilIdle()
+        assertEquals("no longer asking: its changes don't re-pull", pulls, source.pulls)
+        model.stop()
+    }
+
+    @Test
+    fun anAnswerReachesTheChildAndAFailedOneIsReported() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val source = FakeSource()
+        val model = SideChatsModel(
+            parentChatId = "engine:v1:k:chat",
+            source = source,
+            hub = SessionEventHub(post = { it.run() }),
+            scope = CoroutineScope(SupervisorJob() + dispatcher),
+            io = dispatcher,
+        )
+        var failures = 0
+        model.answer("c1", approval, DelegatedAsk.ALLOW) { failures++ }
+        advanceUntilIdle()
+        assertEquals(listOf("c1:req-1:Yes"), source.answered)
+        assertEquals(0, failures)
+
+        source.fail = true
+        model.answer("c1", approval, DelegatedAsk.DENY) { failures++ }
+        advanceUntilIdle()
+        assertEquals(1, failures)
         model.stop()
     }
 }

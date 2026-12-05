@@ -549,8 +549,8 @@ fun SessionScreen(
         reveal = state.reveal,
         header = {
             // #33: no bar title — the title and "project @ device" head the
-            // ⋯ menu instead; a side chat reads "Side chat" over its
-            // parent's title (iOS :50-53, 319-324).
+            // ⋯ menu instead; a side chat reads "Side chat" (a delegated
+            // one "Subagent") over its parent's title (iOS :50-53, 319-324).
             // #61: the voice item, left of the companions button (iOS's
             // right items `[menu, companions, voice]`, SVC:61-81).
             val voice = LocalVoiceController.current
@@ -567,7 +567,11 @@ fun SessionScreen(
             }
             val sideParent = chrome.sideChatParent
             SessionHeader(
-                title = if (sideParent != null) "Side chat" else "",
+                title = when {
+                    sideParent == null -> ""
+                    chrome.delegated -> "Subagent"
+                    else -> "Side chat"
+                },
                 subtitle = sideParent.orEmpty(),
                 edgeEngaged = edgeEngaged,
                 onMore = onMore,

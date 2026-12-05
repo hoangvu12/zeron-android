@@ -40,6 +40,7 @@ import sh.zeron.android.sidechats.FreshSideChats
 import sh.zeron.android.sidechats.SideChatCopy
 import sh.zeron.android.sidechats.SideChatFork
 import sh.zeron.android.companions.CompanionsButton
+import sh.zeron.android.companions.CompanionsCopy
 import sh.zeron.android.companions.CompanionSection
 import sh.zeron.android.shell.LocalCompanionsPresenter
 import sh.zeron.android.shell.LocalRouterHooks
@@ -474,7 +475,7 @@ class SessionScreenRoute internal constructor(
             liveTerminals = chatTerminals.count { it.isLive },
         )
         val companionsButton: @Composable () -> Unit = {
-            CompanionsButton(companions.runningAgents, onClick = { toggleCompanions(null) })
+            CompanionsButton(companions, onClick = { toggleCompanions(null) })
         }
         // #41: the panel's fork keeps the sheet up ("Forking…" on its row),
         // then puts it away and opens the fork (iOS `perform(.fork)`).
@@ -505,6 +506,10 @@ class SessionScreenRoute internal constructor(
                 onCloseTerminal = { id ->
                     chatTerminals.firstOrNull { it.ref.id == id }?.let { app?.terminals?.close(it) }
                 },
+                onAnswer = { id, ask, label ->
+                    sideChatsModel?.answer(id, ask, label) { toaster.show(CompanionsCopy.AnswerFailed) }
+                },
+                onStopChat = { id -> sideChatsModel?.stopChat(id) { toaster.show(CompanionsCopy.StopFailed) } },
                 onArchive = { id, onAccepted ->
                     val actions = app?.rowActions
                     if (actions == null) {

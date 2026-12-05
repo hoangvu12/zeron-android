@@ -30,7 +30,14 @@ fun tileName(vm: SessionRowVM): String = if (vm.hasProject) vm.projectName else 
  * (`!b.isEmpty`, `SessionCell.swift:121`). Not trimmed — a branch of
  * `" "` still shows.
  */
-fun showsBranch(vm: SessionRowVM): Boolean = !vm.branch.isNullOrEmpty()
+fun showsBranch(vm: SessionRowVM): Boolean = vm.waitingOn == null && !vm.branch.isNullOrEmpty()
+
+/** iOS `SessionCell`: a chat waiting on its subagents says what on, in place of the project and branch. */
+fun metaName(vm: SessionRowVM): String = vm.waitingOn?.let { "Waiting on $it" } ?: vm.projectName
+
+/** iOS `SessionCell.more`: "+N more" where the PR badge would be, only when there's no badge. */
+fun waitingMoreLabel(vm: SessionRowVM): String? =
+    if (vm.waitingOn != null && vm.waitingMore > 0 && !showsBadge(vm)) "+${vm.waitingMore} more" else null
 
 /**
  * iOS: the badge shows when both `pr` and `prNumber` are non-nil

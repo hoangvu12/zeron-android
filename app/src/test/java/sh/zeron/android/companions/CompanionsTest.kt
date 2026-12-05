@@ -7,6 +7,7 @@ import org.junit.Test
 import sh.zeron.android.session.BottomStackModel
 import sh.zeron.android.session.isStructural
 import sh.zeron.android.sidechats.AgentState
+import sh.zeron.android.sidechats.DelegatedAsk
 import sh.zeron.android.sidechats.SideChatsAgent
 import sh.zeron.android.sidechats.SideChatsUi
 
@@ -30,6 +31,35 @@ class CompanionsTest {
         assertEquals("3 subagents", idle.agentsLabel)
         assertEquals("4 side chats", CompanionCounts(sideChats = 4).sideChatsLabel)
         assertEquals("1 terminals", CompanionCounts(terminals = 1).terminalsLabel)
+    }
+
+    @Test
+    fun anAskingSubagentOutranksTheWork() {
+        val asking = CompanionCounts(agents = 3, runningAgents = 2, askingAgents = 2)
+        assertEquals("2 need you", asking.agentsText)
+        assertEquals("2 subagents need you", asking.agentsLabel)
+    }
+
+    @Test
+    fun aDelegatedRowSaysHowItStandsAndWhere() {
+        val child = SideChatsAgent(
+            id = "c", docId = null, title = "Audit the parser", state = AgentState.Running,
+            kind = "Codex", spawnedAtMs = 0L, chatId = "c", deviceName = "Build box",
+        )
+        val approval = DelegatedAsk("r", "q", isApproval = true, code = "ls", words = null, options = emptyList())
+        val question = approval.copy(isApproval = false, code = null, words = "Which?")
+
+        val working = delegatedRowText(child, null, nowMs = 65_000L)
+        assertEquals(DelegatedRowText(null, null, "Codex · Build box", "1m 5s", "Audit the parser, working, Codex · Build box"), working)
+
+        val asks = child.copy(asks = true)
+        assertEquals(DelegatedTone.Approval to "Needs approval", delegatedRowText(asks, approval, 0L).let { it.tone to it.lead })
+        assertEquals("before its ask is read, an approval", "Needs approval", delegatedRowText(asks, null, 0L).lead)
+        assertEquals(DelegatedTone.Question to "Has a question", delegatedRowText(asks, question, 0L).let { it.tone to it.lead })
+
+        val failed = delegatedRowText(child.copy(state = AgentState.Failed, kind = null, deviceName = null), null, 0L)
+        assertEquals(DelegatedRowText("Failed", DelegatedTone.Failed, "", null, "Audit the parser, failed"), failed)
+        assertEquals("Finished", delegatedRowText(child.copy(state = AgentState.Done, kind = null, deviceName = null), null, 0L).source)
     }
 
     @Test

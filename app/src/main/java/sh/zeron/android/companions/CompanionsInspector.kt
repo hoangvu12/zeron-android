@@ -29,7 +29,6 @@ import sh.zeron.android.design.LocalToaster
 import sh.zeron.android.design.ZeronTheme
 
 import sh.zeron.android.sessions.ActionOutcome
-import sh.zeron.android.sessions.SessionRowVM
 import sh.zeron.android.shell.CompanionsRootRoute
 import sh.zeron.android.shell.LocalInspectorClose
 import sh.zeron.android.shell.LocalNavEntry
@@ -41,7 +40,7 @@ import sh.zeron.android.sidechats.SideChatCopy
 import sh.zeron.android.sidechats.SideChatFork
 import sh.zeron.android.sidechats.SideChatsAgent
 import sh.zeron.android.sidechats.SideChatsModel
-import sh.zeron.android.sidechats.SideChatsSource
+import sh.zeron.android.sidechats.ClientChildrenSource
 import sh.zeron.android.sidechats.SubagentOpenRequest
 import sh.zeron.android.sidechats.rememberSubagentOpener
 import sh.zeron.android.terminal.TerminalRoute
@@ -56,7 +55,7 @@ import uniffi.zeron_core.CoreClient
  * from the chat's warm handle (`client.session(chatId)`, iOS
  * `sessionSubagents`), each read closing its fresh wrapper. Blocking FFI.
  */
-class ClientSideChatsSource(private val client: () -> CoreClient?, private val chatId: String) : SideChatsSource {
+class ClientSideChatsSource(private val client: () -> CoreClient?, private val chatId: String) : ClientChildrenSource(client) {
     override fun agents(): List<SideChatsAgent> {
         if (chatId.contains("--sub--")) return emptyList()
         val c = client() ?: return emptyList()
@@ -67,13 +66,6 @@ class ClientSideChatsSource(private val client: () -> CoreClient?, private val c
             handle.close()
         }
     }
-
-    override fun children(parentChatId: String): List<SessionRowVM> =
-        client()?.childSessions(parentChatId).orEmpty()
-            .filter { !it.archived }
-            .map { SessionRowVM.from(it) }
-
-    override fun isSideChat(chatId: String): Boolean = client()?.sessionRow(chatId)?.parentChatId != null
 }
 
 /**
@@ -177,7 +169,7 @@ private fun CompanionsInspectorScreen(route: CompanionsInspectorRoute) {
     ) {
         CompanionsHeader(
             title = title.ifEmpty { "Session" },
-            subtitle = CompanionsCopy.subtitle(ui.running.size),
+            subtitle = CompanionsCopy.subtitle(ui),
             onClose = close,
         )
         Box(Modifier.weight(1f)) {
@@ -228,6 +220,8 @@ private fun CompanionsInspectorScreen(route: CompanionsInspectorRoute) {
                 terminals = terminals.map { it.panelRow(app.deviceName(it.ref.deviceId)) },
                 onOpenTerminal = { id -> openTerminal(id) },
                 onCloseTerminal = { id -> terminals.firstOrNull { it.ref.id == id }?.let(app.terminals::close) },
+                onAnswer = { id, ask, label -> model.answer(id, ask, label) { toaster.show(CompanionsCopy.AnswerFailed) } },
+                onStopChat = { id -> model.stopChat(id) { toaster.show(CompanionsCopy.StopFailed) } },
             )
         }
     }

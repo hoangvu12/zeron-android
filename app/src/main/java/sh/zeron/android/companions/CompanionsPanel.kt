@@ -83,6 +83,7 @@ import sh.zeron.android.sessions.SwipeRow
 import sh.zeron.android.sessions.rememberRowHighlight
 import sh.zeron.android.sessions.rememberSwipeCoordinator
 import sh.zeron.android.sidechats.AgentState
+import sh.zeron.android.sidechats.DelegatedAsk
 import sh.zeron.android.sidechats.SideChatsAgent
 import sh.zeron.android.sidechats.SideChatsUi
 import uniffi.zeron_core.ColorRole
@@ -147,6 +148,8 @@ fun CompanionsOverlay(
     terminals: List<PanelTerminal> = emptyList(),
     onOpenTerminal: (terminalId: String) -> Unit = {},
     onCloseTerminal: (terminalId: String) -> Unit = {},
+    onAnswer: (chatId: String, DelegatedAsk, label: String) -> Unit,
+    onStopChat: (chatId: String) -> Unit,
 ) {
     if (!controller.showing) return
     val detents = remember { listOf(SheetDetent.Medium, SheetDetent.Large) }
@@ -164,7 +167,7 @@ fun CompanionsOverlay(
         header = {
             CompanionsHeader(
                 title = chatTitle.ifEmpty { "Session" },
-                subtitle = CompanionsCopy.subtitle(ui.running.size),
+                subtitle = CompanionsCopy.subtitle(ui),
                 onClose = { dismiss() },
                 top = CompanionsSheetMetrics.BarTop,
             )
@@ -191,6 +194,8 @@ fun CompanionsOverlay(
             terminals = terminals,
             onOpenTerminal = { id -> pick { onOpenTerminal(id) } },
             onCloseTerminal = onCloseTerminal,
+            onAnswer = onAnswer,
+            onStopChat = onStopChat,
         )
     }
 }
@@ -264,8 +269,12 @@ internal fun CompanionsList(
     terminals: List<PanelTerminal> = emptyList(),
     onOpenTerminal: (String) -> Unit = {},
     onCloseTerminal: (String) -> Unit = {},
+    onAnswer: (chatId: String, DelegatedAsk, label: String) -> Unit,
+    onStopChat: (chatId: String) -> Unit,
 ) {
     val rows = remember(ui, terminals) { panelItems(ui, terminals) }
+    val answer by rememberUpdatedState(onAnswer)
+    val stopChat by rememberUpdatedState(onStopChat)
     val openTerminal by rememberUpdatedState(onOpenTerminal)
     val closeTerminal by rememberUpdatedState(onCloseTerminal)
     val listState = rememberLazyListState()
@@ -315,6 +324,18 @@ internal fun CompanionsList(
                         chevron = agent.docId != null,
                         testTag = "companion-agent",
                         onClick = if (agent.docId != null) ({ select { openAgent(agent) } }) else null,
+                    )
+                }
+                is PanelItem.Delegated -> {
+                    val agent = item.agent
+                    val chatId = agent.chatId.orEmpty()
+                    DelegatedAgentRow(
+                        agent = agent,
+                        ask = ui.asks[chatId],
+                        nowMs = now,
+                        onOpen = { openChat(chatId) },
+                        onStop = { stopChat(chatId) },
+                        onAnswer = { ask, label -> answer(chatId, ask, label) },
                     )
                 }
                 is PanelItem.SideChat -> {
@@ -627,7 +648,7 @@ private fun CompanionHeaderRow(section: CompanionSection, onAction: (CompanionAc
 }
 
 /** The session row's pressed fill: controlFill, 16 dp continuous corners, inset 8 × 1; [level] read in draw only. */
-private fun Modifier.pressedFill(
+internal fun Modifier.pressedFill(
     shape: androidx.compose.ui.graphics.Shape,
     fill: Color,
     level: () -> Float,

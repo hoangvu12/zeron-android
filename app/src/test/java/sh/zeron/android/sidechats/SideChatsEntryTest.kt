@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import sh.zeron.android.companions.CompanionCounts
 import sh.zeron.android.companions.CompanionsButton
 import sh.zeron.android.companions.CompanionsButtonLabel
 import sh.zeron.android.design.Appearance
@@ -66,7 +67,7 @@ class SideChatsEntryTest {
         }
     }
 
-    private fun header(running: Int, onClick: () -> Unit = {}) {
+    private fun header(running: Int, asking: Int = 0, onClick: () -> Unit = {}) {
         compose.setContent {
             ZeronTheme(Appearance.Light) {
                 SessionHeader(
@@ -77,7 +78,7 @@ class SideChatsEntryTest {
                     showBack = true,
                     onBack = {},
                     statusBarTop = 24.dp,
-                    accessory = { CompanionsButton(running, onClick = onClick) },
+                    accessory = { CompanionsButton(CompanionCounts(agents = running, runningAgents = running, askingAgents = asking), onClick = onClick) },
                 )
             }
         }
@@ -99,6 +100,14 @@ class SideChatsEntryTest {
         button.performClick()
         compose.waitForIdle()
         assertEquals(1, taps)
+    }
+
+    @Test
+    fun anAskingSubagentTurnsTheBadgeToHowManyNeedYou() {
+        header(running = 3, asking = 1)
+        val config = compose.onNodeWithTag("session-companions").fetchSemanticsNode().config
+        assertEquals("1 subagent needs you", config[SemanticsProperties.StateDescription])
+        compose.onNodeWithTag("session-companions-badge", useUnmergedTree = true).assertExists()
     }
 
     @Test

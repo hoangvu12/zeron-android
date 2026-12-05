@@ -2,6 +2,7 @@ package sh.zeron.android.sessions
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
@@ -102,14 +103,17 @@ fun SessionRowMetaLine(vm: SessionRowVM, modifier: Modifier = Modifier) {
     val prNumber = vm.prNumber
     val prState = vm.pr
     val showBadge = showsBadge(vm)
+    val name = metaName(vm)
+    val withBranch = showsBranch(vm)
+    val more = waitingMoreLabel(vm)
 
     // Keyed on the palette (the subline span recolours on a theme flip)
     // and on ts — fixed() depends on the density as well as the factor.
-    val text = remember(vm.projectName, branch, palette, ts) {
+    val text = remember(name, withBranch, branch, palette, ts) {
         buildAnnotatedString {
             appendInlineContent(TILE)
-            append("  " + vm.projectName)
-            if (!branch.isNullOrEmpty()) {
+            append("  $name")
+            if (withBranch) {
                 appendInlineContent(GAP)
                 appendInlineContent(BRANCH)
                 withStyle(SpanStyle(fontSize = ts.fixed(m.branchSize), color = palette.subline)) {
@@ -154,8 +158,15 @@ fun SessionRowMetaLine(vm: SessionRowVM, modifier: Modifier = Modifier) {
     Layout(
         content = {
             FadingText(text, nameStyle, inlineContent = inline)
-            if (prNumber != null && prState != null) {
+            if (showBadge && prNumber != null && prState != null) {
                 PrBadge(prNumber, prState, size = m.badgeSize)
+            } else if (more != null) {
+                BasicText(
+                    more,
+                    style = uiStyle(Face.SansMedium, ts.fixed(12.5f), palette.status.time),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         },
         modifier = modifier,
@@ -163,10 +174,10 @@ fun SessionRowMetaLine(vm: SessionRowVM, modifier: Modifier = Modifier) {
         // 37's slot: bounded max width/height (min 0).
         val w = c.maxWidth
         val h = c.maxHeight
-        // The badge at its intrinsic size (ticket 12 measures the label),
-        // right-aligned to the slot's end — the same point as the row's
-        // W − 20, since the slot ends there.
-        val bp = if (showBadge) measurables[1].measure(Constraints()) else null
+        // The badge (or "+N more") at its intrinsic size (ticket 12 measures
+        // the label), right-aligned to the slot's end — the same point as
+        // the row's W − 20, since the slot ends there.
+        val bp = measurables.getOrNull(1)?.measure(Constraints())
         val bx = bp?.let { w - it.width }
         val textW = if (bx != null) {
             max(0, bx - SessionRowMetaMetrics.BADGE_GAP.dp.roundToPx())

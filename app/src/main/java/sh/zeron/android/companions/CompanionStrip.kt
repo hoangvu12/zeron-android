@@ -70,6 +70,8 @@ enum class CompanionSection { Agents, SideChats, Terminals }
 data class CompanionCounts(
     val agents: Int = 0,
     val runningAgents: Int = 0,
+    /** Delegated subagents asking the person something. */
+    val askingAgents: Int = 0,
     val sideChats: Int = 0,
     val terminals: Int = 0,
     val liveTerminals: Int = 0,
@@ -77,10 +79,20 @@ data class CompanionCounts(
     /** Nothing alongside: the strip shows no chip. */
     val isEmpty: Boolean get() = agents == 0 && sideChats == 0 && terminals == 0
 
-    /** The agents chip: "N working" while any run, else the total (iOS `apply`). */
-    val agentsText: String get() = if (runningAgents > 0) "$runningAgents working" else "$agents"
+    /** The agents chip: "N need(s) you" while any ask, "N working" while any run, else the total (iOS `apply`). */
+    val agentsText: String
+        get() = when {
+            askingAgents > 0 -> "$askingAgents need${if (askingAgents == 1) "s" else ""} you"
+            runningAgents > 0 -> "$runningAgents working"
+            else -> "$agents"
+        }
 
-    val agentsLabel: String get() = if (runningAgents > 0) "$runningAgents subagents working" else "$agents subagents"
+    val agentsLabel: String
+        get() = when {
+            askingAgents > 0 -> "$askingAgents subagent${if (askingAgents == 1) "" else "s"} need${if (askingAgents == 1) "s" else ""} you"
+            runningAgents > 0 -> "$runningAgents subagents working"
+            else -> "$agents subagents"
+        }
 
     val sideChatsLabel: String get() = "$sideChats side chats"
 
@@ -115,11 +127,13 @@ fun CompanionStrip(counts: CompanionCounts, onTap: (CompanionSection) -> Unit, m
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ChipSlot(counts.agents > 0) {
+            val asking = counts.askingAgents > 0
             CompanionChip(
-                art = if (counts.runningAgents > 0) ChipArt.Spinner else ChipArt.Bot,
+                art = if (!asking && counts.runningAgents > 0) ChipArt.Spinner else ChipArt.Bot,
                 text = counts.agentsText,
                 label = counts.agentsLabel,
-                dot = false,
+                dot = if (asking) ZeronTheme.palette.warning else null,
+                tint = if (asking) ZeronTheme.palette.warning else null,
                 tag = "chip-agents",
                 onClick = { tap(CompanionSection.Agents) },
             )
@@ -129,7 +143,7 @@ fun CompanionStrip(counts: CompanionCounts, onTap: (CompanionSection) -> Unit, m
                 art = ChipArt.Symbol(ZeronIcons.BubbleLeftAndBubbleRight),
                 text = "${counts.sideChats}",
                 label = counts.sideChatsLabel,
-                dot = false,
+                dot = null,
                 tag = "chip-side-chats",
                 onClick = { tap(CompanionSection.SideChats) },
             )
@@ -139,7 +153,7 @@ fun CompanionStrip(counts: CompanionCounts, onTap: (CompanionSection) -> Unit, m
                 art = ChipArt.Symbol(ZeronIcons.Terminal),
                 text = "${counts.terminals}",
                 label = counts.terminalsLabel,
-                dot = counts.liveTerminals > 0,
+                dot = if (counts.liveTerminals > 0) ZeronTheme.palette.status.done else null,
                 tag = "chip-terminals",
                 onClick = { tap(CompanionSection.Terminals) },
             )
@@ -158,22 +172,24 @@ private fun ChipSlot(visible: Boolean, content: @Composable () -> Unit) {
 /**
  * One chip (iOS `CompanionChip`): a 30 dp interactive glass capsule, 11 dp
  * side insets, the art (a 12 dp spinner, or a 15 dp glyph in `secondary`),
- * the count in Medium 13 (`text` while spinning, else `secondary`), and an
- * optional 7 dp done dot. 0.7 alpha while pressed; one TalkBack button.
+ * the count in Medium 13 (`text` while spinning, else `secondary`; [tint]
+ * overrides both), and an optional 7 dp [dot]. 0.7 alpha while pressed; one TalkBack button.
  */
 @Composable
 private fun CompanionChip(
     art: ChipArt,
     text: String,
     label: String,
-    dot: Boolean,
+    dot: Color?,
     tag: String,
     onClick: () -> Unit,
+    tint: Color? = null,
 ) {
     val palette = ZeronTheme.palette
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val spinning = art == ChipArt.Spinner
+    val ink = tint ?: palette.secondary
     GlassSurface(
         Modifier
             .height(30.dp)
@@ -201,19 +217,19 @@ private fun CompanionChip(
                     contentDescription = null,
                     modifier = Modifier.size(15.dp),
                     contentScale = ContentScale.Fit,
-                    colorFilter = ColorFilter.tint(palette.secondary),
+                    colorFilter = ColorFilter.tint(ink),
                 )
                 is ChipArt.Symbol -> Box(Modifier.size(15.dp), contentAlignment = Alignment.Center) {
-                    Icon(art.icon, palette.secondary, sizePt = 12f, weight = SymbolWeight.Semibold, contentDescription = null)
+                    Icon(art.icon, ink, sizePt = 12f, weight = SymbolWeight.Semibold, contentDescription = null)
                 }
             }
             BasicText(
                 text,
-                style = uiStyle(Face.SansMedium, LocalTypeScale.current.fixed(13f), if (spinning) palette.text else palette.secondary),
+                style = uiStyle(Face.SansMedium, LocalTypeScale.current.fixed(13f), tint ?: if (spinning) palette.text else palette.secondary),
                 maxLines = 1,
                 softWrap = false,
             )
-            if (dot) StatusGlyph(StatusGlyphKind.Dot(palette.status.done), Modifier.size(7.dp))
+            if (dot != null) StatusGlyph(StatusGlyphKind.Dot(dot), Modifier.size(7.dp))
         }
     }
 }
@@ -226,11 +242,14 @@ const val CompanionsButtonLabel = "Agents, side chats and terminals"
  * `SessionViewController.swift:56-60, 312-318`): always shown, a 44 dp
  * glass circle with `square.stack.3d.up`, and an accent badge with the
  * running-agent count in white while agents run (violet like the working
- * glyphs: a running agent isn't an alert).
+ * glyphs: a running agent isn't an alert). While delegated subagents ask,
+ * the badge is amber with how many ask (black on dark's bright amber).
  */
 @Composable
-fun CompanionsButton(runningAgents: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun CompanionsButton(counts: CompanionCounts, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val palette = ZeronTheme.palette
+    val asking = counts.askingAgents
+    val running = counts.runningAgents
     Box(modifier) {
         GlassCircleButton(
             icon = ZeronIcons.SquareStack3dUp,
@@ -238,24 +257,33 @@ fun CompanionsButton(runningAgents: Int, onClick: () -> Unit, modifier: Modifier
             onClick = onClick,
             modifier = Modifier
                 .testTag("session-companions")
-                .semantics { if (runningAgents > 0) stateDescription = "$runningAgents running" },
+                .semantics {
+                    when {
+                        asking > 0 -> stateDescription = counts.agentsLabel
+                        running > 0 -> stateDescription = "$running running"
+                    }
+                },
             size = SessionHeaderDefaults.ButtonSize,
             iconPt = SessionHeaderDefaults.IconPt,
             weight = SymbolWeight.Medium,
         )
-        if (runningAgents > 0) {
+        if (asking > 0 || running > 0) {
             // Decorative: the button's state carries the count.
             BasicText(
-                "$runningAgents",
+                "${if (asking > 0) asking else running}",
                 Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 4.dp, y = (-2).dp)
-                    .background(palette.accent, RoundedCornerShape(50))
+                    .background(if (asking > 0) palette.warning else palette.accent, RoundedCornerShape(50))
                     .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                     .padding(horizontal = 4.5.dp, vertical = 1.dp)
                     .testTag("session-companions-badge")
                     .clearAndSetSemantics { },
-                style = uiStyle(Face.SansSemibold, LocalTypeScale.current.fixed(11f), Color.White).copy(textAlign = TextAlign.Center),
+                style = uiStyle(
+                    Face.SansSemibold,
+                    LocalTypeScale.current.fixed(11f),
+                    if (asking > 0 && ZeronTheme.isDark) Color.Black else Color.White,
+                ).copy(textAlign = TextAlign.Center),
                 maxLines = 1,
                 softWrap = false,
             )

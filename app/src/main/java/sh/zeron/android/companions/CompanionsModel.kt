@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import sh.zeron.android.design.formatElapsed
 import sh.zeron.android.sessions.SessionRowVM
 import sh.zeron.android.sidechats.AgentState
+import sh.zeron.android.sidechats.DelegatedAsk
 import sh.zeron.android.sidechats.SideChatsAgent
 import sh.zeron.android.sidechats.SideChatsUi
 import sh.zeron.android.sidechats.SubagentFormat
@@ -26,6 +27,8 @@ object CompanionsCopy {
     const val SideChatsEmpty = "Ask something on the side without derailing the main thread."
     const val TerminalsEmpty = "A shell on this session's computer, in its folder."
     const val Archive = "Archive"
+    const val AnswerFailed = "Couldn't answer it"
+    const val StopFailed = "Couldn't stop it"
 
     fun title(section: CompanionSection): String = when (section) {
         CompanionSection.Agents -> "Agents"
@@ -34,8 +37,15 @@ object CompanionsCopy {
     }
 
     /** iOS `updateSheetTitle`. */
-    fun subtitle(runningAgents: Int): String =
-        if (runningAgents > 0) "$runningAgents agent${if (runningAgents == 1) "" else "s"} working" else Subtitle
+    fun subtitle(ui: SideChatsUi): String {
+        val asking = ui.askingAgents
+        val running = ui.runningAgents
+        return when {
+            asking > 0 -> "$asking need${if (asking == 1) "s" else ""} you"
+            running > 0 -> "$running agent${if (running == 1) "" else "s"} working"
+            else -> Subtitle
+        }
+    }
 }
 
 /** The action rows (iOS `CompanionsViewController.Action`). */
@@ -51,6 +61,10 @@ sealed interface PanelItem {
 
     data class Agent(val agent: SideChatsAgent) : PanelItem {
         override val key: String get() = "agent:${agent.id}"
+    }
+
+    data class Delegated(val agent: SideChatsAgent) : PanelItem {
+        override val key: String get() = "delegated:${agent.chatId}"
     }
 
     data class SideChat(val vm: SessionRowVM) : PanelItem {
@@ -90,16 +104,17 @@ data class PanelTerminal(val id: String, val name: String, val detail: String, v
 }
 
 /**
- * The panel's rows (iOS `reload`): Agents only when there are any, live
- * first then newest; Side chats always — its rows, or the empty line with
+ * The panel's rows (iOS `reload`): Agents only when there are any, its
+ * own spawns live first then newest, then the chats it delegated to; Side chats always — its rows, or the empty line with
  * New side chat and Fork this chat; Terminals always — the chat's
  * [terminals], or the empty line and New terminal (#44). Pure.
  */
 fun panelItems(ui: SideChatsUi, terminals: List<PanelTerminal> = emptyList()): List<PanelItem> = buildList {
     val agents = ui.running + ui.finished
-    if (agents.isNotEmpty()) {
+    if (agents.isNotEmpty() || ui.delegated.isNotEmpty()) {
         add(PanelItem.Header(CompanionSection.Agents))
         agents.forEach { add(PanelItem.Agent(it)) }
+        ui.delegated.forEach { add(PanelItem.Delegated(it)) }
     }
     add(PanelItem.Header(CompanionSection.SideChats))
     if (ui.chats.isEmpty()) {
@@ -137,6 +152,52 @@ fun agentRowText(agent: SideChatsAgent, nowMs: Long, label: (String, String) -> 
         AgentState.Done -> AgentRowText(model.ifEmpty { "Finished" }, null, "${agent.title}, $word")
         AgentState.Failed -> AgentRowText(if (model.isEmpty()) "Didn't finish" else "Failed · $model", null, "${agent.title}, $word")
     }
+}
+
+/** How a delegated row's lead word is inked: an approval (warning), a question (accent), a failure (danger). */
+enum class DelegatedTone { Approval, Question, Failed }
+
+/**
+ * What a delegated row shows (iOS `DelegatedAgentCell.configure`): the
+ * lead ("Needs approval", "Has a question", "Failed") before its source
+ * ("Codex · Build box"), the elapsed time while it runs, and its label.
+ */
+data class DelegatedRowText(
+    val lead: String?,
+    val tone: DelegatedTone?,
+    val source: String,
+    val trailing: String?,
+    val a11y: String,
+)
+
+fun delegatedRowText(agent: SideChatsAgent, ask: DelegatedAsk?, nowMs: Long): DelegatedRowText {
+    val approval = ask?.isApproval ?: true
+    val tone = when {
+        agent.asking -> if (approval) DelegatedTone.Approval else DelegatedTone.Question
+        agent.state == AgentState.Failed -> DelegatedTone.Failed
+        else -> null
+    }
+    val lead = when (tone) {
+        DelegatedTone.Approval -> "Needs approval"
+        DelegatedTone.Question -> "Has a question"
+        DelegatedTone.Failed -> "Failed"
+        null -> null
+    }
+    val named = listOfNotNull(agent.kind, agent.deviceName).filter { it.isNotEmpty() }.joinToString(" · ")
+    val source = if (named.isEmpty() && lead == null) (if (agent.running) "Working" else "Finished") else named
+    val word = when {
+        agent.asking -> if (approval) "needs approval" else "has a question"
+        agent.running -> "working"
+        agent.state == AgentState.Failed -> "failed"
+        else -> "done"
+    }
+    return DelegatedRowText(
+        lead = lead,
+        tone = tone,
+        source = source,
+        trailing = if (agent.running) SubagentFormat.elapsed(agent.spawnedAtMs, nowMs) else null,
+        a11y = listOf(agent.title, word, named).filter { it.isNotEmpty() }.joinToString(", "),
+    )
 }
 
 /** An action row's title (iOS `configure(action:busy:)`). */

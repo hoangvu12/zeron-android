@@ -31,6 +31,7 @@ import sh.zeron.android.design.glass.MenuIcon
 import sh.zeron.android.design.glass.MenuItem
 import sh.zeron.android.sessions.SessionRowVM
 import sh.zeron.android.sidechats.AgentState
+import sh.zeron.android.sidechats.DelegatedAsk
 import sh.zeron.android.sidechats.SideChatsAgent
 import sh.zeron.android.sidechats.SideChatsUi
 
@@ -41,7 +42,7 @@ import sh.zeron.android.sidechats.SideChatsUi
  * the agent row texts per state, the action titles ("Forking…" while
  * busy), the subtitle, the + menu, the controller's dismiss-then-open
  * handshake, and the list itself (row taps, an unbound agent not
- * selectable, the action rows).
+ * selectable, the action rows, a delegated chat's row and its ask).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -73,6 +74,17 @@ class CompanionsPanelTest {
     private val unbound = SideChatsAgent(id = "new", docId = null, title = "Just spawned", state = AgentState.Running)
     private val done = SideChatsAgent(id = "done", docId = "engine:v1:k:chat--sub--done", title = "Check CJK line breaking", state = AgentState.Done)
     private val failed = SideChatsAgent(id = "fail", docId = "engine:v1:k:chat--sub--fail", title = "Run the veil matrix", state = AgentState.Failed)
+    private val delegated = SideChatsAgent(
+        id = "child",
+        docId = null,
+        title = "Audit the parser",
+        state = AgentState.Running,
+        kind = "Codex",
+        chatId = "child",
+        deviceName = "Build box",
+        harness = "codex",
+    )
+    private val approval = DelegatedAsk("req", "q", isApproval = true, code = "cargo test", words = null, options = emptyList())
 
     private fun chat(id: String, title: String) = SessionRowVM(
         id = id,
@@ -122,6 +134,16 @@ class CompanionsPanelTest {
     }
 
     @Test
+    fun delegatedChatsFollowTheSpawnedAgents() {
+        val ui = SideChatsUi(running = listOf(running), finished = listOf(done), delegated = listOf(delegated))
+        assertEquals(
+            listOf("header:Agents", "agent:run", "agent:done", "delegated:child"),
+            panelItems(ui).map { it.key }.take(4),
+        )
+        assertEquals(listOf("header:Agents", "delegated:child"), panelItems(SideChatsUi(delegated = listOf(delegated))).map { it.key }.take(2))
+    }
+
+    @Test
     fun agentRowsReadLikeIos() {
         val r = agentRowText(running, nowMs = 65_000L)
         assertEquals("Haiku · Explore", r.detail)
@@ -143,9 +165,10 @@ class CompanionsPanelTest {
         assertEquals("Fork this chat", actionTitle(CompanionAction.Fork, busy = false))
         assertEquals("Forking…", actionTitle(CompanionAction.Fork, busy = true))
         assertEquals("New terminal", actionTitle(CompanionAction.NewTerminal, busy = false))
-        assertEquals("Agents, side chats & terminals", CompanionsCopy.subtitle(0))
-        assertEquals("1 agent working", CompanionsCopy.subtitle(1))
-        assertEquals("3 agents working", CompanionsCopy.subtitle(3))
+        assertEquals("Agents, side chats & terminals", CompanionsCopy.subtitle(SideChatsUi()))
+        assertEquals("1 agent working", CompanionsCopy.subtitle(SideChatsUi(running = listOf(running))))
+        assertEquals("2 agents working", CompanionsCopy.subtitle(SideChatsUi(running = listOf(running), delegated = listOf(delegated))))
+        assertEquals("1 needs you", CompanionsCopy.subtitle(SideChatsUi(running = listOf(running), delegated = listOf(delegated.copy(asks = true)))))
     }
 
     @Test
@@ -189,6 +212,8 @@ class CompanionsPanelTest {
     private val openedChats = mutableListOf<String>()
     private val openedAgents = mutableListOf<SideChatsAgent>()
     private val actions = mutableListOf<CompanionAction>()
+    private val answers = mutableListOf<Triple<String, DelegatedAsk, String>>()
+    private val stopped = mutableListOf<String>()
 
     private fun mount(ui: SideChatsUi, forking: Boolean = false) {
         compose.setContent {
@@ -206,6 +231,8 @@ class CompanionsPanelTest {
                         onOpenAgent = { openedAgents += it },
                         onAction = { actions += it },
                         onArchive = { _, done -> done(false) },
+                        onAnswer = { id, ask, label -> answers += Triple(id, ask, label) },
+                        onStopChat = { stopped += it },
                     )
                 }
                 }
@@ -239,5 +266,19 @@ class CompanionsPanelTest {
         assertEquals(listOf(CompanionAction.NewSideChat, CompanionAction.NewTerminal), actions)
         compose.onNodeWithTag("companion-empty-SideChats").assertExists()
         compose.onNodeWithTag("companions-add-Terminals").assertExists()
+    }
+
+    @Test
+    fun aDelegatedRowOpensItsChatStopsItAndAllowsItsApprovalWithYes() {
+        val asking = delegated.copy(asks = true)
+        mount(SideChatsUi(delegated = listOf(asking), asks = mapOf("child" to approval)))
+        compose.onNodeWithTag("delegated-allow", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("delegated-stop", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("companion-delegated-child", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(Triple("child", approval, "Yes")), answers)
+        assertEquals(listOf("child"), stopped)
+        assertEquals(listOf("child"), openedChats)
+        assertTrue(openedAgents.isEmpty())
     }
 }
