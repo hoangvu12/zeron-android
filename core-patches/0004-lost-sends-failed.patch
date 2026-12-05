@@ -1,0 +1,384 @@
+Lost sends show failed, with Retry and Discard.
+
+The phone's side of hoangvu12/zeron-nightly patches/0031-failed-sends-discard
+and 0052-lost-sends-show-failed (both apps/zgx there). A row this device
+queued that leaves the queue with no copy in the transcript three seconds
+on (the host let it go unsent) was simply gone; it now shows as a failed
+send. Retry (`retry_delivery`) queues it again under the same id;
+`discard_send` lets go of any failed send: one in this device's outbox
+through `remove_send` (RemoveHeldSend), any other stops showing. Rows this
+device removes or discards in an edit never count as lost. crates/mobile's
+transcript puts "Not delivered" with Retry (`retry-send`) and Discard
+(`discard-send`, the message id as payload) under a failed send.
+
+Refresh: see README, "Core patches".
+diff --git a/crates/client/src/session/mod.rs b/crates/client/src/session/mod.rs
+index 9013db9a..9d498423 100644
+--- a/crates/client/src/session/mod.rs
++++ b/crates/client/src/session/mod.rs
+@@ -163,6 +163,23 @@ pub enum QueueEditFinish {
+     Unavailable,
+ }
+ 
++/// How long a row of this device's may be out of the queue with no copy in
++/// the transcript before it counts as lost.
++const LOST_AFTER_MS: i64 = 3_000;
++
++/// One of this device's queue rows, as last listed.
++struct QueuedSend {
++    item: QueuedMessage,
++    /// When it was first seen out of the queue.
++    left_at: Option<i64>,
++}
++
++impl QueuedSend {
++    fn lost(&self, now: i64) -> bool {
++        self.left_at.is_some_and(|at| now - at >= LOST_AFTER_MS)
++    }
++}
++
+ /// Mutable per-session state behind one lock.
+ struct CoreState {
+     tracker: Tracker,
+@@ -183,6 +200,11 @@ struct CoreState {
+     pending: Vec<PendingSend>,
+     /// Delivery-grace clock per message id (retry restarts it).
+     grace_started: HashMap<String, i64>,
++    /// This device's queue rows, by id: kept once they leave the queue
++    /// until their message is in the transcript, or they count as lost.
++    queued_sends: HashMap<String, QueuedSend>,
++    /// Failed sends the person discarded: no longer shown.
++    discarded: HashSet<String>,
+     queue_actions_pending: HashSet<String>,
+     queue_error: Option<String>,
+     last_submitted: Option<String>,
+@@ -275,6 +297,8 @@ impl SessionCore {
+                 setup_placeholder: None,
+                 pending: Vec::new(),
+                 grace_started: HashMap::new(),
++                queued_sends: HashMap::new(),
++                discarded: HashSet::new(),
+                 queue_actions_pending: HashSet::new(),
+                 queue_error: None,
+                 last_submitted: None,
+@@ -497,7 +521,9 @@ impl SessionCore {
+     }
+ 
+     pub(crate) fn has_pending_sends(&self) -> bool {
+-        !lock(&self.state).pending.is_empty()
++        let st = lock(&self.state);
++        !st.pending.is_empty()
++            || st.queued_sends.values().any(|q| q.left_at.is_some())
+             || self.room().is_some_and(|room| room.has_pending_pushes())
+     }
+ 
+@@ -1011,6 +1037,9 @@ fn derive_pending(
+     }
+     let mut next = Vec::with_capacity(order.len() + st.held.len());
+     for message_id in order {
++        if st.discarded.contains(&message_id) {
++            continue;
++        }
+         let attempt = &attempts[&message_id];
+         // No path, or no host: this send is saved and goes when one's back, so that
+         // doesn't count against it. "Not delivered" is for a path that's up and failing.
+@@ -1069,6 +1098,43 @@ fn derive_pending(
+             removable: true,
+         });
+     }
++    // This device's queue rows that left the queue without reaching the
++    // transcript (the host let them go unsent): failed, for Retry or Discard.
++    let queued: HashSet<&str> = st.queue.iter().map(|q| q.id.as_str()).collect();
++    let mut seen = std::mem::take(&mut st.queued_sends);
++    seen.retain(|id, send| {
++        if queued.contains(id.as_str()) {
++            send.left_at = None;
++        } else {
++            send.left_at.get_or_insert(now);
++        }
++        !st.tracker.contains_id(id) && !st.discarded.contains(id)
++    });
++    for item in st.queue.iter().filter(|q| q.issued_by == device_id) {
++        seen.insert(item.id.clone(), QueuedSend { item: item.clone(), left_at: None });
++    }
++    for send in seen.values().filter(|send| send.lost(now)) {
++        if next.iter().any(|p| p.message_id == send.item.id) {
++            continue;
++        }
++        let text = if send.item.attachments.is_empty() {
++            send.item.text.clone()
++        } else {
++            attachments::with_attachments(&send.item.text, &send.item.attachments)
++        };
++        let parsed = attachments::parse_user_message(&text);
++        next.push(PendingSend {
++            state: SendState::Failed,
++            message_id: send.item.id.clone(),
++            visible_text: parsed.text,
++            images: parsed.images.into_iter().map(|i| i.path).collect(),
++            text,
++            kind: PendingKind::Run,
++            sent_at_ms: send.item.issued_at,
++            removable: true,
++        });
++    }
++    st.queued_sends = seen;
+     let live_ids: HashSet<&str> = next.iter().map(|p| p.message_id.as_str()).collect();
+     st.grace_started
+         .retain(|id, _| live_ids.contains(id.as_str()));
+@@ -1646,6 +1712,28 @@ impl SessionHandle {
+         Ok(removed)
+     }
+ 
++    /// Let go of a failed send for good: one in this device's outbox is
++    /// removed (`remove_send`), any other stops showing. `false` when no
++    /// failed send has that id.
++    pub fn discard_send(&self, message_id: &str) -> Result<bool> {
++        let failed = lock(&self.core.state)
++            .pending
++            .iter()
++            .any(|p| p.message_id == message_id && p.state == SendState::Failed);
++        if !failed {
++            return Ok(false);
++        }
++        if !self.remove_send(message_id)? {
++            self.let_go_of_queued(message_id);
++            self.core.refresh();
++        }
++        Ok(true)
++    }
++
++    fn let_go_of_queued(&self, id: &str) {
++        lock(&self.core.state).discarded.insert(id.to_owned());
++    }
++
+     /// Stop the live turn.
+     pub fn interrupt(&self) -> Result<()> {
+         let client = self.core.client()?;
+@@ -1841,6 +1929,11 @@ impl SessionHandle {
+         action: QueueEditAction,
+         text: Option<String>,
+     ) -> QueueEditFinish {
++        let deletes = action == QueueEditAction::Discard
++            || (action == QueueEditAction::Commit && text.as_deref().is_some_and(|t| t.trim().is_empty()));
++        if deletes {
++            self.let_go_of_queued(&lease.row_id);
++        }
+         let mut params = serde_json::json!({
+             "chatId": self.core.chat_id,
+             "id": lease.row_id,
+@@ -1879,6 +1972,9 @@ impl SessionHandle {
+             }
+             st.queue_actions_pending.insert(id.to_owned());
+             st.queue_error = None;
++            if action == QueueAction::Remove {
++                st.discarded.insert(id.to_owned());
++            }
+         }
+         if let Ok(client) = self.core.client() {
+             self.core.recompute_composer(&client);
+@@ -1984,6 +2080,21 @@ impl SessionHandle {
+         let client = self.core.client()?;
+         let now = now_ms();
+         let device_id = client.config.device_id.clone();
++        let lost: Vec<QueuedMessage> = lock(&self.core.state)
++            .queued_sends
++            .values()
++            .filter(|send| send.lost(now))
++            .map(|send| QueuedMessage {
++                issued_at: now,
++                delivery_gate: None,
++                steer_at_tool_boundary: false,
++                ..send.item.clone()
++            })
++            .collect();
++        for item in &lost {
++            tracing::info!(chat = %self.core.chat_id, id = %item.id, "retry queues a lost row again");
++            self.core.write(|doc| doc.push_queued(item))?;
++        }
+         if let Some(live) = client.live() {
+             live.store
+                 .retry_held_sends(&self.core.chat_id, now)
+@@ -2099,6 +2210,8 @@ mod setup_placeholder_tests {
+             setup_placeholder: None,
+             pending: Vec::new(),
+             grace_started: HashMap::new(),
++            queued_sends: HashMap::new(),
++            discarded: HashSet::new(),
+             queue_actions_pending: HashSet::new(),
+             queue_error: None,
+             last_submitted: None,
+@@ -2203,6 +2316,25 @@ mod setup_placeholder_tests {
+         assert!(st.setup_placeholder.is_none());
+     }
+ 
++    #[test]
++    fn a_row_of_ours_let_go_without_reaching_the_transcript_is_failed_until_discarded() {
++        let mut st = state_with_pending_send();
++        st.pending.clear();
++        st.echoes.clear();
++        st.queue = vec![QueuedMessage::new("q1", "then the tests", "phone"), QueuedMessage::new("q2", "theirs", "laptop")];
++        derive_pending(&mut st, "phone", false, false, 1_000);
++        assert!(st.pending.is_empty(), "queued rows are the queue's to show");
++        st.queue.clear();
++        derive_pending(&mut st, "phone", false, false, 2_000);
++        assert!(st.pending.is_empty(), "a row on its way to the transcript");
++        derive_pending(&mut st, "phone", false, false, 2_000 + LOST_AFTER_MS);
++        let failed: Vec<_> = st.pending.iter().map(|p| (p.message_id.as_str(), p.state, p.text.as_str())).collect();
++        assert_eq!(failed, [("q1", SendState::Failed, "then the tests")], "only this device's row");
++        st.discarded.insert("q1".into());
++        derive_pending(&mut st, "phone", false, false, 3_000 + LOST_AFTER_MS);
++        assert!(st.pending.is_empty());
++    }
++
+     #[test]
+     fn a_send_its_machine_updates_for_is_not_failed_for_its_age() {
+         let mut st = state_with_pending_send();
+diff --git a/crates/mobile/src/client_ffi/session.rs b/crates/mobile/src/client_ffi/session.rs
+index 14d32e1b..c8850777 100644
+--- a/crates/mobile/src/client_ffi/session.rs
++++ b/crates/mobile/src/client_ffi/session.rs
+@@ -712,4 +712,10 @@ impl SessionHandle {
+     pub fn remove_send(&self, message_id: String) -> CoreResult<bool> {
+         Ok(self.inner.remove_send(&message_id)?)
+     }
++
++    /// Discard a failed send: it never goes out and stops showing. `false`
++    /// when no failed send has that id.
++    pub fn discard_send(&self, message_id: String) -> CoreResult<bool> {
++        Ok(self.inner.discard_send(&message_id)?)
++    }
+ }
+diff --git a/crates/mobile/src/layout/mod.rs b/crates/mobile/src/layout/mod.rs
+index 60135c42..8eebcc2b 100644
+--- a/crates/mobile/src/layout/mod.rs
++++ b/crates/mobile/src/layout/mod.rs
+@@ -390,6 +390,7 @@ fn session_input(snap: &zeron_client::SessionSnapshot, client: &crate::client_ff
+             .map(|p| PendingUser {
+                 id: p.message_id.clone(),
+                 text: p.text.clone(),
++                failed: p.state == zeron_client::SendState::Failed,
+             })
+             .collect(),
+         working: snap.working,
+diff --git a/crates/mobile/src/layout/rows.rs b/crates/mobile/src/layout/rows.rs
+index 307b6319..d1d88cdd 100644
+--- a/crates/mobile/src/layout/rows.rs
++++ b/crates/mobile/src/layout/rows.rs
+@@ -42,6 +42,8 @@ pub enum RowKind {
+ pub struct PendingUser {
+     pub id: String,
+     pub text: String,
++    /// It won't arrive as sent: Retry or Discard under it.
++    pub failed: bool,
+ }
+ 
+ /// What the row builder reads from a session snapshot.
+@@ -121,6 +123,8 @@ pub(crate) enum Content {
+     Working { since_ms: Option<i64>, streaming: bool },
+     /// An agent visual: its height comes from its worker.
+     Visual(Arc<crate::visual::VisualSlot>),
++    /// Under a send that won't arrive: why, then Retry and Discard.
++    FailedSend { text: PText, message_id: String },
+ }
+ 
+ /// A width-independent row: identity, top gap class and prepared content.
+@@ -301,6 +305,9 @@ impl RowBuilder {
+                 row
+             });
+             out.push(Placed { core, gap });
++            if p.failed {
++                out.push(Placed { core: Arc::new(failed_send_row(ctx, &p.id)), gap: Gap::Block });
++            }
+         }
+         self.pending.retain(|id, _| live_pending.contains(id));
+ 
+@@ -933,6 +940,24 @@ fn notice_row(ctx: &mut Ctx, entry_id: &str, part_id: &str, message: &str) -> Ro
+     }
+ }
+ 
++fn failed_send_row(ctx: &mut Ctx, message_id: &str) -> RowCore {
++    let (size, lh) = TYPE.small;
++    let style = ctx.typo.style(Family::Sans, Weight::Medium, false, size);
++    let lh = ctx.typo.px(lh);
++    let words = "Not delivered";
++    RowCore {
++        key: row_key(&format!("{message_id}#failed")),
++        version: next_version(),
++        kind: RowKind::Notice,
++        entry_id: Arc::from(message_id),
++        content: Content::FailedSend {
++            text: prepare_plain(ctx, words, style, lh, ColorRole::Danger, WhiteSpace::Pre),
++            message_id: message_id.to_owned(),
++        },
++        copy_text: words.to_owned(),
++    }
++}
++
+ fn delegated_lead(kind: zeron_proto::delegation::DelegatingKind, failed: bool) -> &'static str {
+     use zeron_proto::delegation::DelegatingKind;
+     match (kind, failed) {
+@@ -1314,6 +1339,20 @@ pub(crate) fn place_row(
+             }
+             h
+         }
++        Content::FailedSend { text, message_id } => {
++            // Right-aligned under the bubble: the words, Retry, Discard.
++            let (bw, bh) = (px.v(NOTICE_BUTTON_W), px.v(NOTICE_BUTTON));
++            let gap = px.v(8.0);
++            if let Some(out) = out {
++                let discard_x = x + cw - bw;
++                let retry_x = discard_x - gap - bw;
++                let tw = text.p.max_content_width().ceil().min((retry_x - gap - x).max(0.0));
++                place_text_lines(text, retry_x - gap - tw, top + (bh - text.lh) / 2.0, tw, 1, px, out);
++                out.widget(WidgetKind::Action { action: "retry-send".into(), label: "Retry".into() }, (retry_x, top, bw, bh), None);
++                out.widget(WidgetKind::Action { action: "discard-send".into(), label: "Discard".into() }, (discard_x, top, bw, bh), Some(message_id.clone()));
++            }
++            bh
++        }
+         Content::Image { reference } => {
+             let side = px.v(IMAGE).min(cw);
+             if let Some(out) = out {
+@@ -1490,5 +1529,6 @@ pub(crate) fn content_heap_bytes(content: &Content) -> usize {
+         Content::Notice(n) => n.text.p.heap_bytes(),
+         Content::Image { reference } => reference.len(),
+         Content::Working { .. } | Content::Visual(_) => 0,
++        Content::FailedSend { text, .. } => text.p.heap_bytes(),
+     }
+ }
+diff --git a/crates/mobile/src/layout/tests.rs b/crates/mobile/src/layout/tests.rs
+index 128131b8..8a72293e 100644
+--- a/crates/mobile/src/layout/tests.rs
++++ b/crates/mobile/src/layout/tests.rs
+@@ -437,6 +437,31 @@ fn stable_prefix_rows_are_reused_while_streaming() {
+     assert_ne!(f1.placement(2).unwrap().version, f2.placement(2).unwrap().version);
+ }
+ 
++#[test]
++fn a_failed_send_offers_retry_and_discard_under_it() {
++    let mut w = worker(390.0);
++    let pending = |failed| TranscriptInput {
++        pending: vec![PendingUser { id: "m1".into(), text: "then the tests".into(), failed }],
++        ..Default::default()
++    };
++    w.input = pending(false);
++    assert_eq!(w.pass().row_count(), 1);
++    w.input = pending(true);
++    let frame = w.pass();
++    assert_eq!(frame.row_count(), 2);
++    let row = frame.display(1).unwrap();
++    assert_eq!(row.copy_text, "Not delivered");
++    let actions: Vec<_> = row
++        .widgets
++        .iter()
++        .filter_map(|w| match &w.kind {
++            display::WidgetKind::Action { action, .. } => Some((action.as_str(), w.payload.as_deref())),
++            _ => None,
++        })
++        .collect();
++    assert_eq!(actions, [("retry-send", None), ("discard-send", Some("m1"))]);
++}
++
+ #[test]
+ fn toggles_expand_tool_groups_and_long_user_messages() {
+     let mut w = worker(390.0);

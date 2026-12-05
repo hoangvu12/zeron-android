@@ -1,0 +1,488 @@
+Steer on a queued row, and the Delivering gate, as the Zeron v3 nightly's
+engines have them.
+
+hoangvu12/zeron-nightly patches/0050-mid-turn-messages-after-tools.patch,
+the part a client needs: crates/doc's `QueuedMessage::steer_at_tool_boundary`
+(`steerAtToolBoundary`), `QueueDeliveryGate::Delivering` and
+`set_queued_steer`, crates/rpc's `SetQueuedMessageSteer`, and the
+harness catalog's `deliversAtToolBoundary`. Without it the phone reads a
+row the agent is taking as "Needs review" (an unknown gate fails closed)
+and has no Steer. crates/client and crates/mobile expose the mark, the
+Delivering gate and the harness's support (`steers_at_tool_boundary`);
+`deliver_queued_now` on a text row while such a turn runs marks the row
+for the next tool boundary, and on a marked row unmarks it, as the
+desktop's Steer does. The demo host answers `SetQueuedMessageSteer`.
+crates/engine only handles the new gate where it matches on gates; the
+engine's delivery at tool boundaries is left out.
+
+Refresh: see README, "Core patches".
+diff --git a/crates/client/src/catalog.rs b/crates/client/src/catalog.rs
+index 0464f94b..3ac58db1 100644
+--- a/crates/client/src/catalog.rs
++++ b/crates/client/src/catalog.rs
+@@ -19,6 +19,10 @@ pub struct HarnessInfo {
+     /// `step-boundary` / `turn-boundary`.
+     #[serde(default)]
+     pub steering_mode: Option<String>,
++    /// Takes a queued row marked by Steer at its running turn's next tool
++    /// boundary (`SetQueuedMessageSteer`).
++    #[serde(default)]
++    pub delivers_at_tool_boundary: bool,
+     #[serde(default)]
+     pub reasoning_levels: Vec<String>,
+     /// CLI present on the listing device (absent on old engines ⇒ true).
+@@ -40,6 +44,7 @@ impl HarnessInfo {
+             label: label.into(),
+             supports_steering: None,
+             steering_mode: None,
++            delivers_at_tool_boundary: false,
+             reasoning_levels: Vec::new(),
+             installed: true,
+             enabled: None,
+diff --git a/crates/client/src/client.rs b/crates/client/src/client.rs
+index b5dfff3a..1c3bad90 100644
+--- a/crates/client/src/client.rs
++++ b/crates/client/src/client.rs
+@@ -413,11 +413,10 @@ impl ClientInner {
+             return HostCapabilities::default();
+         };
+         let has = |cap: &str| device.capabilities.iter().any(|c| c == cap);
+-        let mid_turn_steering = harness.and_then(|harness| {
++        let listed = harness.and_then(|harness| {
+             lock(&self.harness_catalogs)
+                 .get(device_id)
+-                .and_then(|list| list.iter().find(|h| h.id == harness))
+-                .and_then(HarnessInfo::mid_turn_steering)
++                .and_then(|list| list.iter().find(|h| h.id == harness).cloned())
+         });
+         HostCapabilities {
+             message_queue: has(capability::MESSAGE_QUEUE_V1),
+@@ -430,7 +429,8 @@ impl ClientInner {
+                 .as_deref()
+                 .and_then(zeron_proto::version_triple)
+                 .is_some_and(|v| v >= QUEUED_ATTACHMENTS_MIN),
+-            mid_turn_steering,
++            mid_turn_steering: listed.as_ref().and_then(HarnessInfo::mid_turn_steering),
++            steers_at_tool_boundary: listed.is_some_and(|h| h.delivers_at_tool_boundary),
+             provider_switch: has(capability::PROVIDER_SWITCH_V1),
+             attachment_store: has(capability::ATTACHMENT_STORE_V1),
+         }
+diff --git a/crates/client/src/demo/mod.rs b/crates/client/src/demo/mod.rs
+index 0e89af1b..70bd6ea6 100644
+--- a/crates/client/src/demo/mod.rs
++++ b/crates/client/src/demo/mod.rs
+@@ -924,6 +924,11 @@ impl DemoHost {
+                     None => serde_json::json!({ "sent": false }),
+                 }
+             }
++            m::SET_QUEUED_MESSAGE_STEER => {
++                let steer = params["steer"].as_bool().unwrap_or(false);
++                let changed = core.write(|doc| doc.set_queued_steer(&id, steer))?;
++                serde_json::json!({ "changed": changed })
++            }
+             m::REMOVE_QUEUED_MESSAGE => {
+                 let removed = core.write(|doc| doc.remove_queued(&id))?;
+                 serde_json::json!({ "removed": removed })
+@@ -1104,6 +1109,7 @@ impl DemoHost {
+         for harness in &mut list {
+             harness.supports_steering = Some(true);
+             harness.steering_mode = Some("step-boundary".into());
++            harness.delivers_at_tool_boundary = harness.id == "claude-code";
+             harness.enabled = Some(true);
+         }
+         list.push(HarnessInfo {
+@@ -1111,6 +1117,7 @@ impl DemoHost {
+             label: "OpenCode".into(),
+             supports_steering: Some(false),
+             steering_mode: Some("turn-boundary".into()),
++            delivers_at_tool_boundary: false,
+             reasoning_levels: Vec::new(),
+             installed: true,
+             enabled: Some(true),
+diff --git a/crates/client/src/session/mod.rs b/crates/client/src/session/mod.rs
+index 2ab095af..9013db9a 100644
+--- a/crates/client/src/session/mod.rs
++++ b/crates/client/src/session/mod.rs
+@@ -68,6 +68,7 @@ pub enum BusyPolicy {
+ enum QueueAction {
+     SendNow,
+     Steer,
++    MarkSteer(bool),
+     Remove,
+ }
+ 
+@@ -882,6 +883,7 @@ fn queue_item(item: &QueuedMessage, device_id: &str, pending: &HashSet<String>)
+         visible_text: attachments::queue_visible_text(&item.text, &item.attachments),
+         attachments: item.attachments.clone(),
+         hold_for_turn_end: item.hold_for_turn_end,
++        steer_at_tool_boundary: item.steer_at_tool_boundary,
+         issued_by: item.issued_by.clone(),
+         from_this_device: item.issued_by == device_id,
+         issued_at_ms: item.issued_at,
+@@ -901,6 +903,7 @@ fn queue_item(item: &QueuedMessage, device_id: &str, pending: &HashSet<String>)
+             } => QueueGate::ReviewRequired {
+                 owner_device_id: owner_device_id.clone(),
+             },
++            QueueDeliveryGate::Delivering => QueueGate::Delivering,
+         }),
+         action_pending: pending.contains(&item.id),
+     }
+@@ -1883,16 +1886,19 @@ impl SessionHandle {
+         let method = match action {
+             QueueAction::SendNow => zeron_rpc::methods::SEND_QUEUED_MESSAGE_NOW,
+             QueueAction::Steer => zeron_rpc::methods::STEER_QUEUED_MESSAGE_NOW,
++            QueueAction::MarkSteer(_) => zeron_rpc::methods::SET_QUEUED_MESSAGE_STEER,
+             QueueAction::Remove => zeron_rpc::methods::REMOVE_QUEUED_MESSAGE,
+         };
+-        let result = self
+-            .queue_rpc(
+-                method,
+-                serde_json::json!({ "chatId": self.core.chat_id, "id": id }),
+-            )
+-            .await;
+-        let label = if send_now { "send now" } else { "remove" };
+-        let key = if send_now { "sent" } else { "removed" };
++        let mut params = serde_json::json!({ "chatId": self.core.chat_id, "id": id });
++        if let QueueAction::MarkSteer(steer) = action {
++            params["steer"] = serde_json::Value::Bool(steer);
++        }
++        let result = self.queue_rpc(method, params).await;
++        let (label, key) = match action {
++            QueueAction::Remove => ("remove", "removed"),
++            QueueAction::MarkSteer(_) => ("steer", "changed"),
++            QueueAction::SendNow | QueueAction::Steer => ("send now", "sent"),
++        };
+         let outcome = match result {
+             Ok(value) if value.get(key).and_then(|v| v.as_bool()) == Some(true) => {
+                 if !send_now {
+@@ -1939,15 +1945,24 @@ impl SessionHandle {
+     }
+ 
+     /// A row's primary action, as the desktop resolves it: text never
+-    /// interrupts the turn (steer / send next); only attachments, which need
+-    /// a fresh request, send now.
++    /// interrupts the turn; only attachments, which need a fresh request,
++    /// send now. While a turn runs on a harness that takes rows at a tool
++    /// boundary, it marks the row for the next one (Steer), or unmarks a
++    /// marked row back to the turn's end; otherwise it steers or sends next.
+     pub async fn deliver_queued_now(&self, id: &str) -> Result<bool> {
+-        let has_attachments = lock(&self.core.state)
++        let row = lock(&self.core.state)
+             .queue
+             .iter()
+-            .any(|q| q.id == id && !q.attachments.is_empty());
++            .find(|q| q.id == id)
++            .map(|q| (!q.attachments.is_empty(), q.steer_at_tool_boundary));
++        let Some((has_attachments, marked)) = row else {
++            return Ok(false);
++        };
++        let composer = self.composer();
+         if has_attachments {
+             self.send_queued_now(id).await
++        } else if composer.host.capabilities.steers_at_tool_boundary && composer.live.turn_running {
++            self.queue_action(id, QueueAction::MarkSteer(!marked)).await
+         } else {
+             self.steer_queued_now(id).await
+         }
+diff --git a/crates/client/src/session/snapshot.rs b/crates/client/src/session/snapshot.rs
+index 5beb4f13..18baeeb5 100644
+--- a/crates/client/src/session/snapshot.rs
++++ b/crates/client/src/session/snapshot.rs
+@@ -184,6 +184,8 @@ pub enum QueueGate {
+     },
+     /// An edit lease lapsed — a person must review before it can send.
+     ReviewRequired { owner_device_id: String },
++    /// The running turn's agent is taking it at a tool boundary.
++    Delivering,
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -195,6 +197,8 @@ pub struct QueueItem {
+     pub visible_text: String,
+     pub attachments: Vec<String>,
+     pub hold_for_turn_end: bool,
++    /// Marked by Steer: goes in at the running turn's next tool boundary.
++    pub steer_at_tool_boundary: bool,
+     pub issued_by: String,
+     pub from_this_device: bool,
+     pub issued_at_ms: i64,
+@@ -249,6 +253,9 @@ pub struct HostCapabilities {
+     pub queued_attachments: bool,
+     /// The chat's harness steers mid-turn (unknown until a live catalog).
+     pub mid_turn_steering: Option<bool>,
++    /// The chat's harness takes a row marked by Steer at its running turn's
++    /// next tool boundary (a live catalog says so).
++    pub steers_at_tool_boundary: bool,
+     /// The host moves the chat to another provider between turns; older
+     /// hosts would resume one provider's session under another.
+     pub provider_switch: bool,
+diff --git a/crates/client/tests/demo.rs b/crates/client/tests/demo.rs
+index 17eabd4f..f0ecaa14 100644
+--- a/crates/client/tests/demo.rs
++++ b/crates/client/tests/demo.rs
+@@ -557,6 +557,28 @@ fn steering_while_busy_sends_a_steer_not_a_queue_row() {
+     assert!(session.composer().queue.is_empty());
+ }
+ 
++#[test]
++fn steer_marks_a_queued_row_for_the_next_tool_boundary_and_again_unmarks_it() {
++    let (client, _dir) = demo(DemoOptions::default());
++    let session = client.open_session("chat-home").unwrap();
++    let host = session.composer().host.device_id.clone();
++    zeron_client::runtime::shared().block_on(client.list_harnesses(&host));
++    session.send(SendRequest::text("first")).unwrap();
++    wait_for("turn running on a harness that takes rows at tool boundaries", Duration::from_secs(5), || {
++        let composer = session.composer();
++        composer.live.turn_running && composer.host.capabilities.steers_at_tool_boundary
++    });
++    let SendOutcome::Queued { queue_id } = session.send(SendRequest::text("check the docs")).unwrap() else {
++        panic!("a running turn parks the send on the queue");
++    };
++    let steer = |id: &str| zeron_client::runtime::shared().block_on(session.deliver_queued_now(id)).unwrap();
++    let marked = || session.composer().queue.iter().find(|q| q.id == queue_id).map(|q| q.steer_at_tool_boundary);
++    assert!(steer(&queue_id));
++    wait_for("marked", Duration::from_secs(5), || marked() == Some(true));
++    assert!(steer(&queue_id));
++    wait_for("unmarked, still queued", Duration::from_secs(5), || marked() == Some(false));
++}
++
+ #[test]
+ fn queueing_while_busy_at_realistic_speed() {
+     let (client, _dir) = demo(DemoOptions::default());
+diff --git a/crates/doc/src/queue.rs b/crates/doc/src/queue.rs
+index 93cf30e0..796db235 100644
+--- a/crates/doc/src/queue.rs
++++ b/crates/doc/src/queue.rs
+@@ -38,6 +38,11 @@ pub struct QueuedMessage {
+     /// visible until turn end or an explicit Steer now / Send now action.
+     #[serde(default, skip_serializing_if = "is_false")]
+     pub hold_for_turn_end: bool,
++    /// Marked by Steer: goes in at the running turn's next tool boundary, and
++    /// ahead of unmarked rows when the turn ends first. Unmarked rows wait for
++    /// the turn's end.
++    #[serde(default, skip_serializing_if = "is_false")]
++    pub steer_at_tool_boundary: bool,
+     /// Device that queued it.
+     pub issued_by: String,
+     /// Epoch millis.
+@@ -81,6 +86,11 @@ pub enum QueueDeliveryGate {
+         since_ms: i64,
+         base_text_hash: String,
+     },
++    /// Taken by the running turn's agent at a tool boundary, which reads it
++    /// before its next request. The row leaves the queue for the transcript
++    /// once the agent confirms reading it, or becomes an ordinary row again
++    /// if it never does.
++    Delivering,
+ }
+ 
+ fn is_false(value: &bool) -> bool {
+@@ -98,6 +108,7 @@ impl QueuedMessage {
+             text: text.into(),
+             attachments: Vec::new(),
+             hold_for_turn_end: false,
++            steer_at_tool_boundary: false,
+             issued_by: issued_by.into(),
+             issued_at: 0,
+             edited_at: None,
+@@ -196,6 +207,33 @@ impl SessionDoc {
+         Ok(true)
+     }
+ 
++    /// Mark or unmark one row for the next tool boundary. `false` when there
++    /// is no such row, or it already says so.
++    pub fn set_queued_steer(&self, id: &str, steer: bool) -> Result<bool, DocError> {
++        let queue = self.doc().get_movable_list("queue");
++        let Some(index) = index_of(&queue, id) else {
++            return Ok(false);
++        };
++        let Some(loro::ValueOrContainer::Container(loro::Container::Map(map))) = queue.get(index)
++        else {
++            return Ok(false);
++        };
++        let marked = matches!(
++            map.get("steerAtToolBoundary"),
++            Some(loro::ValueOrContainer::Value(loro::LoroValue::Bool(true)))
++        );
++        if marked == steer {
++            return Ok(false);
++        }
++        if steer {
++            map.insert("steerAtToolBoundary", true)?;
++        } else {
++            map.delete("steerAtToolBoundary")?;
++        }
++        self.commit();
++        Ok(true)
++    }
++
+     /// Install, replace or clear a host-authoritative delivery barrier.
+     /// Callers serialize this with the host's queue drain lock.
+     pub fn set_queued_delivery_gate(
+@@ -371,6 +409,9 @@ fn write_queued_map(map: &loro::LoroMap, item: &QueuedMessage) -> Result<(), Doc
+     if item.hold_for_turn_end {
+         map.insert("holdForTurnEnd", true)?;
+     }
++    if item.steer_at_tool_boundary {
++        map.insert("steerAtToolBoundary", true)?;
++    }
+     if let Some(edited_at) = item.edited_at {
+         map.insert("editedAt", edited_at)?;
+     }
+@@ -409,6 +450,10 @@ fn queued_from_json(v: serde_json::Value) -> Option<QueuedMessage> {
+             .get("holdForTurnEnd")
+             .and_then(|value| value.as_bool())
+             .unwrap_or(false),
++        steer_at_tool_boundary: v
++            .get("steerAtToolBoundary")
++            .and_then(|value| value.as_bool())
++            .unwrap_or(false),
+         issued_by: v
+             .get("issuedBy")
+             .and_then(|d| d.as_str())
+@@ -481,6 +526,7 @@ mod tests {
+             text: text.into(),
+             attachments: Vec::new(),
+             hold_for_turn_end: false,
++            steer_at_tool_boundary: false,
+             issued_by: "device-a".into(),
+             issued_at: 1_000,
+             edited_at: None,
+diff --git a/crates/doc/src/schema.rs b/crates/doc/src/schema.rs
+index becace10..10eb3eb0 100644
+--- a/crates/doc/src/schema.rs
++++ b/crates/doc/src/schema.rs
+@@ -2608,6 +2608,7 @@ mod tests {
+             text: "later".into(),
+             attachments: Vec::new(),
+             hold_for_turn_end: false,
++            steer_at_tool_boundary: false,
+             issued_by: "dev".into(),
+             issued_at: 1,
+             edited_at: None,
+diff --git a/crates/engine/src/doc_host.rs b/crates/engine/src/doc_host.rs
+index e83ded0c..d1c41f01 100644
+--- a/crates/engine/src/doc_host.rs
++++ b/crates/engine/src/doc_host.rs
+@@ -4663,6 +4663,7 @@ impl DocHost {
+             text: queued_row_text(text, !attachments.is_empty()).to_string(),
+             attachments,
+             hold_for_turn_end,
++            steer_at_tool_boundary: false,
+             issued_by: self.inner.config.device_id.clone(),
+             issued_at: now_ms(),
+             edited_at: None,
+@@ -4952,7 +4953,9 @@ impl DocHost {
+                     base_text_hash,
+                     ..
+                 }) => (previous_lease_id, base_text_hash),
+-                None => return Ok(FinishQueueEditOutcome::Lost),
++                Some(QueueDeliveryGate::Delivering) | None => {
++                    return Ok(FinishQueueEditOutcome::Lost);
++                }
+             };
+             if current_lease != lease_id {
+                 return Ok(FinishQueueEditOutcome::Lost);
+@@ -5271,7 +5274,9 @@ impl DocHost {
+                     self.arm_queue_edit_expiry(handle, &head.id, lease_id, *expires_at_ms);
+                     return;
+                 }
+-                Some(QueueDeliveryGate::ReviewRequired { .. }) => return,
++                Some(QueueDeliveryGate::ReviewRequired { .. } | QueueDeliveryGate::Delivering) => {
++                    return;
++                }
+                 None => {}
+             }
+             // In flight, not just Working: an agent parked on a question owns
+@@ -6698,6 +6703,7 @@ impl DocHost {
+                 text: prompt,
+                 attachments,
+                 hold_for_turn_end: false,
++                steer_at_tool_boundary: false,
+                 issued_by: entry.issued_by.clone(),
+                 issued_at: entry.issued_at.min(now_ms()),
+                 edited_at: None,
+@@ -7024,6 +7030,7 @@ impl DocHost {
+             text: prompt.to_string(),
+             attachments: request.map(|r| r.attachments.clone()).unwrap_or_default(),
+             hold_for_turn_end: false,
++            steer_at_tool_boundary: false,
+             issued_by: self.inner.config.device_id.clone(),
+             issued_at: issued_at.min(now_ms()),
+             edited_at: None,
+diff --git a/crates/mobile/src/client_ffi/session.rs b/crates/mobile/src/client_ffi/session.rs
+index 82d4b5d7..14d32e1b 100644
+--- a/crates/mobile/src/client_ffi/session.rs
++++ b/crates/mobile/src/client_ffi/session.rs
+@@ -98,6 +98,9 @@ pub struct HostCapabilities {
+     pub queued_attachments: bool,
+     /// The chat's harness steers mid-turn (unknown until a live catalog).
+     pub mid_turn_steering: Option<bool>,
++    /// The chat's harness takes a row marked by Steer at its running turn's
++    /// next tool boundary.
++    pub steers_at_tool_boundary: bool,
+     /// The host moves the chat to another provider between turns.
+     pub provider_switch: bool,
+ }
+@@ -133,6 +136,8 @@ pub enum QueueGate {
+     },
+     /// A lease lapsed — a person must review before it sends.
+     ReviewRequired { owner_device_id: String },
++    /// The running turn's agent is taking it at a tool boundary.
++    Delivering,
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+@@ -144,6 +149,8 @@ pub struct QueueItem {
+     pub visible_text: String,
+     pub attachments: Vec<String>,
+     pub hold_for_turn_end: bool,
++    /// Marked by Steer: goes in at the running turn's next tool boundary.
++    pub steer_at_tool_boundary: bool,
+     pub issued_by: String,
+     pub from_this_device: bool,
+     pub issued_at_ms: i64,
+@@ -313,6 +320,7 @@ impl From<&zc::ComposerState> for ComposerState {
+                     queue_edit_lease: caps.queue_edit_lease,
+                     queued_attachments: caps.queued_attachments,
+                     mid_turn_steering: caps.mid_turn_steering,
++                    steers_at_tool_boundary: caps.steers_at_tool_boundary,
+                     provider_switch: caps.provider_switch,
+                 },
+             },
+@@ -332,6 +340,7 @@ impl From<&zc::ComposerState> for ComposerState {
+                     visible_text: q.visible_text.clone(),
+                     attachments: q.attachments.clone(),
+                     hold_for_turn_end: q.hold_for_turn_end,
++                    steer_at_tool_boundary: q.steer_at_tool_boundary,
+                     issued_by: q.issued_by.clone(),
+                     from_this_device: q.from_this_device,
+                     issued_at_ms: q.issued_at_ms,
+@@ -351,6 +360,7 @@ impl From<&zc::ComposerState> for ComposerState {
+                                 owner_device_id: owner_device_id.clone(),
+                             }
+                         }
++                        zc::QueueGate::Delivering => QueueGate::Delivering,
+                     }),
+                     action_pending: q.action_pending,
+                 })
+diff --git a/crates/rpc/src/lib.rs b/crates/rpc/src/lib.rs
+index f3189549..d7af9080 100644
+--- a/crates/rpc/src/lib.rs
++++ b/crates/rpc/src/lib.rs
+@@ -128,11 +128,14 @@ pub mod methods {
+     /// Messages typed while the agent was busy, held on the chat doc so every
+     /// device sees the same queue. `{ chatId }` → `{ items: QueuedMessage[] }`.
+     pub const WATCH_QUEUE: &str = "WatchQueue";
+-    /// Append to the queue. `{ chatId, text, attachments?, holdForTurnEnd? }` → `{ id }`.
++    /// Append to the queue. `{ chatId, text, attachments?, holdForTurnEnd?, steerAtToolBoundary? }` → `{ id }`.
+     pub const QUEUE_MESSAGE: &str = "QueueMessage";
+     /// Retype a queued message; empty text deletes it.
+     /// `{ chatId, id, text }` → `{ changed }`.
+     pub const UPDATE_QUEUED_MESSAGE: &str = "UpdateQueuedMessage";
++    /// Mark a queued message for the running turn's next tool boundary, or
++    /// unmark it back to the turn's end. `{ chatId, id, steer }` → `{ changed }`.
++    pub const SET_QUEUED_MESSAGE_STEER: &str = "SetQueuedMessageSteer";
+     /// Acquire a host-authoritative edit lease for one queued row.
+     pub const BEGIN_QUEUED_MESSAGE_EDIT: &str = "BeginQueuedMessageEdit";
+     /// Renew an acquired queue edit lease.

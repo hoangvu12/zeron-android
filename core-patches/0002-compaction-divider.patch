@@ -1,0 +1,366 @@
+Compaction dividers, as the Zeron v3 nightly's engines write them.
+
+hoangvu12/zeron-nightly patches/0030-compact-idle-chats.patch, the part a
+reader needs: crates/doc's `MessagePart::Compaction` and its doc fields
+(`kind: "compaction"`, `preTokens`, `postTokens`, `summary`), and
+crates/mcp's transcript skipping it. Without it the phone reads a
+compaction as an empty text part and shows nothing where the context was
+compacted. crates/mobile's rows draw it as the desktop's divider:
+"Compacting 240k tokens…" with a spinner, then "Compacted 240k → 18k
+tokens", which opens the summary under it; a bare `/compact` prompt
+shows no bubble. The engine side, the idle-compact setting and the
+prompt-cache notice are left out.
+
+Refresh: see README, "Core patches".
+diff --git a/crates/doc/src/parts.rs b/crates/doc/src/parts.rs
+index c97ee3ab..104a3209 100644
+--- a/crates/doc/src/parts.rs
++++ b/crates/doc/src/parts.rs
+@@ -382,6 +382,22 @@ pub enum MessagePart {
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+         to_harness: Option<String>,
+     },
++    /// The agent compacted its context here: one divider across the
++    /// transcript, the same whether the person sent `/compact`, Zeron did
++    /// (an idle chat, before its prompt cache expired) or the agent did on
++    /// its own. Running while `post_tokens` is absent. `summary` is what the
++    /// agent carries on from (shown when the divider is opened). Old builds'
++    /// unknown-kind fallback yields an invisible empty text part.
++    #[serde(rename_all = "camelCase")]
++    Compaction {
++        id: String,
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        pre_tokens: Option<u64>,
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        post_tokens: Option<u64>,
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        summary: Option<String>,
++    },
+ }
+ 
+ impl MessagePart {
+@@ -395,7 +411,8 @@ impl MessagePart {
+             | MessagePart::Input { id, .. }
+             | MessagePart::Error { id, .. }
+             | MessagePart::Fork { id, .. }
+-            | MessagePart::Switch { id, .. } => id,
++            | MessagePart::Switch { id, .. }
++            | MessagePart::Compaction { id, .. } => id,
+         }
+     }
+ 
+@@ -442,6 +459,7 @@ impl MessagePart {
+                 ..
+             } => source_chat_id.len() + source_title.len(),
+             MessagePart::Switch { from, to, .. } => from.len() + to.len(),
++            MessagePart::Compaction { summary, .. } => 16 + summary.as_ref().map_or(0, String::len),
+         }
+     }
+ }
+diff --git a/crates/doc/src/schema.rs b/crates/doc/src/schema.rs
+index 0b0210e1..becace10 100644
+--- a/crates/doc/src/schema.rs
++++ b/crates/doc/src/schema.rs
+@@ -117,6 +117,15 @@ struct DocPartJson {
+     from_harness: Option<String>,
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     to_harness: Option<String>,
++    /// Compaction divider (`kind: "compaction"`, additive): the context
++    /// before and after, and the agent's summary. The summary is not `text`:
++    /// old readers' unknown-kind fallback would show it as prose.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pre_tokens: Option<u64>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    post_tokens: Option<u64>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    summary: Option<String>,
+     /// Tool output summary (additive — absent on old rows and old writers;
+     /// pre-strip writers stored up to 4KB of capped output here).
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+@@ -299,6 +308,19 @@ fn to_doc_part(part: &MessagePart) -> Result<DocPartJson, DocError> {
+             to_harness: to_harness.clone(),
+             ..Default::default()
+         },
++        MessagePart::Compaction {
++            id,
++            pre_tokens,
++            post_tokens,
++            summary,
++        } => DocPartJson {
++            id: id.clone(),
++            kind: "compaction".into(),
++            pre_tokens: *pre_tokens,
++            post_tokens: *post_tokens,
++            summary: summary.clone(),
++            ..Default::default()
++        },
+     })
+ }
+ 
+@@ -381,6 +403,12 @@ fn from_doc_part(p: DocPartJson) -> MessagePart {
+             from_harness: p.from_harness,
+             to_harness: p.to_harness,
+         },
++        "compaction" => MessagePart::Compaction {
++            id: p.id,
++            pre_tokens: p.pre_tokens,
++            post_tokens: p.post_tokens,
++            summary: p.summary,
++        },
+         _ => MessagePart::Text {
+             id: p.id,
+             text: p.text.unwrap_or_default(),
+@@ -1708,6 +1736,22 @@ fn push_part(parts: &LoroList, part: &MessagePart) -> Result<(), DocError> {
+     if let Some(chats) = &doc_part.chats {
+         map.insert("chats", loro_value_from_json(&serde_json::json!(chats)))?;
+     }
++    write_compaction_fields(&map, &doc_part)?;
++    Ok(())
++}
++
++/// A compaction divider's fields: written as they become known (its start
++/// has only `preTokens`).
++fn write_compaction_fields(map: &LoroMap, doc_part: &DocPartJson) -> Result<(), DocError> {
++    if let Some(tokens) = doc_part.pre_tokens {
++        map.insert("preTokens", tokens as i64)?;
++    }
++    if let Some(tokens) = doc_part.post_tokens {
++        map.insert("postTokens", tokens as i64)?;
++    }
++    if let Some(summary) = &doc_part.summary {
++        map.insert("summary", summary.as_str())?;
++    }
+     Ok(())
+ }
+ 
+@@ -2258,6 +2302,7 @@ fn update_part_fields(map: &LoroMap, part: &MessagePart) -> Result<(), DocError>
+     if let Some(chats) = &doc_part.chats {
+         map.insert("chats", loro_value_from_json(&serde_json::json!(chats)))?;
+     }
++    write_compaction_fields(map, &doc_part)?;
+     if let Some(text) = &doc_part.text {
+         // Defensive path only — the fold never rewrites earlier text.
+         if let Some(loro::ValueOrContainer::Container(loro::Container::Text(t))) = map.get("text") {
+diff --git a/crates/mcp/src/transcript.rs b/crates/mcp/src/transcript.rs
+index 8553483f..c094510a 100644
+--- a/crates/mcp/src/transcript.rs
++++ b/crates/mcp/src/transcript.rs
+@@ -161,7 +161,7 @@ fn render_one(entry: &SessionMessageEntry, options: RenderOptions) -> RenderedMe
+             MessagePart::Error { message, .. } => errors.push(message.clone()),
+             // The fork seam is a transcript marker, not agent content: an
+             // orchestrator reads the copied history as ordinary turns.
+-            MessagePart::Fork { .. } | MessagePart::Switch { .. } => {}
++            MessagePart::Fork { .. } | MessagePart::Switch { .. } | MessagePart::Compaction { .. } => {}
+         }
+     }
+     RenderedMessage {
+diff --git a/crates/mobile/src/layout/rows.rs b/crates/mobile/src/layout/rows.rs
+index 6c97c47b..307b6319 100644
+--- a/crates/mobile/src/layout/rows.rs
++++ b/crates/mobile/src/layout/rows.rs
+@@ -113,6 +113,10 @@ pub(crate) enum Content {
+     /// One muted line on the agent's side: `Message to [mark] Chat` for a
+     /// message this chat's agent sent. Faded while sending.
+     Caption { text: PText, pending: bool },
++    /// Where the agent compacted its context: its line centered across the
++    /// column between two rules, a spinner while it runs, and a chevron
++    /// when its summary opens under it.
++    Compaction { text: PText, live: bool, summary: Option<bool> },
+     Image { reference: String },
+     Working { since_ms: Option<i64>, streaming: bool },
+     /// An agent visual: its height comes from its worker.
+@@ -418,6 +422,10 @@ impl RowBuilder {
+             if zeron_proto::delegation::wake_notice(&text).is_some() {
+                 return rows;
+             }
++            // A bare `/compact`: its compaction's divider says it.
++            if zeron_proto::invocation::invocation_prompt(&text).trim() == "/compact" {
++                return rows;
++            }
+             rows.push(Placed { core: Arc::new(self.user_row(ctx, &entry.id, &text, false, workspace)), gap });
+             return rows;
+         }
+@@ -569,6 +577,23 @@ impl RowBuilder {
+                                 gap,
+                             });
+                         }
++                        MessagePart::Compaction { id, pre_tokens, post_tokens, summary } => {
++                            let gap = gap_for(&rows, false);
++                            let key = row_key(&format!("{}#{}", entry.id, id));
++                            let summary = summary.as_deref().filter(|s| !s.trim().is_empty());
++                            let open = summary.is_some() && self.expanded.contains(&key);
++                            let line = compaction_line(*pre_tokens, *post_tokens, streaming);
++                            let live = post_tokens.is_none() && streaming;
++                            rows.push(Placed { core: Arc::new(compaction_row(ctx, key, &entry.id, &line, live, summary.map(|_| open))), gap });
++                            if let (true, Some(summary)) = (open, summary) {
++                                let pkey = format!("{}#{}.summary", entry.id, id);
++                                live_parts.insert(pkey.clone());
++                                for (_, core) in self.text_blocks(ctx, &pkey, summary, false) {
++                                    let gap = gap_for(&rows, false);
++                                    rows.push(Placed { core, gap });
++                                }
++                            }
++                        }
+                         _ => {}
+                     }
+                 }
+@@ -1132,6 +1157,47 @@ fn switch_row(ctx: &mut Ctx, entry_id: &str, part_id: &str, from: (&str, Option<
+     }
+ }
+ 
++/// A token count as the divider says it: "240k", "1.5k", "980".
++fn short_tokens(n: u64) -> String {
++    if n >= 10_000 {
++        format!("{}k", (n + 500) / 1000)
++    } else if n >= 1000 {
++        format!("{:.1}k", n as f64 / 1000.0)
++    } else {
++        n.to_string()
++    }
++}
++
++/// The compaction divider's words, the desktop's: running, done, or cut off
++/// (its turn ended before it did).
++fn compaction_line(pre: Option<u64>, post: Option<u64>, streaming: bool) -> String {
++    match (pre, post) {
++        (Some(pre), Some(post)) => format!("Compacted {} → {} tokens", short_tokens(pre), short_tokens(post)),
++        (None, Some(post)) => format!("Compacted to {} tokens", short_tokens(post)),
++        _ if !streaming => "Compaction stopped".to_owned(),
++        (Some(pre), None) => format!("Compacting {} tokens…", short_tokens(pre)),
++        (None, None) => "Compacting…".to_owned(),
++    }
++}
++
++fn compaction_row(ctx: &mut Ctx, key: u64, entry_id: &str, line: &str, live: bool, summary: Option<bool>) -> RowCore {
++    let (size, lh) = TYPE.small;
++    let style = ctx.typo.style(Family::Sans, Weight::Medium, false, size);
++    let lh = ctx.typo.px(lh);
++    RowCore {
++        key,
++        version: next_version(),
++        kind: RowKind::Chip,
++        entry_id: Arc::from(entry_id),
++        content: Content::Compaction {
++            text: prepare_plain(ctx, line, style, lh, ColorRole::TextSecondary, WhiteSpace::Pre),
++            live,
++            summary,
++        },
++        copy_text: line.to_owned(),
++    }
++}
++
+ /// The message column's width in a viewport `width` wide.
+ pub(crate) fn column_width(px: Px, width: f32) -> f32 {
+     use geom::*;
+@@ -1186,6 +1252,34 @@ pub(crate) fn place_row(
+             }
+             text.lh
+         }
++        Content::Compaction { text, live, summary } => {
++            let h = px.v(CHIP_LINE);
++            if let Some(out) = out {
++                let glyph = px.v(12.0);
++                let space = px.v(6.0);
++                let lead = if *live { glyph + space } else { 0.0 };
++                let trail = if summary.is_some() { space + glyph } else { 0.0 };
++                let max_text = (cw - lead - trail - px.v(64.0)).max(px.v(40.0));
++                let text_w = text.p.max_content_width().ceil().min(max_text);
++                let label_w = lead + text_w + trail;
++                let lx = x + ((cw - label_w) / 2.0).floor();
++                let mid = top + (h / 2.0).floor();
++                let rule_gap = px.v(12.0);
++                out.fill(x, mid, lx - rule_gap - x, 1.0, 0.0, ColorRole::Rule);
++                out.fill(lx + label_w + rule_gap, mid, x + cw - (lx + label_w + rule_gap), 1.0, 0.0, ColorRole::Rule);
++                let gy = top + (h - glyph) / 2.0;
++                if *live {
++                    out.widget(WidgetKind::Spinner, (lx, gy, glyph, glyph), None);
++                }
++                place_text_lines(text, lx + lead, top + (h - text.lh) / 2.0, text_w, 1, px, out);
++                if let Some(open) = summary {
++                    let chevron = if *open { "chevron.down" } else { "chevron.right" };
++                    out.widget(WidgetKind::Icon { name: chevron.into(), color: ColorRole::TextSecondary }, (lx + lead + text_w + space, gy, glyph, glyph), None);
++                    out.widget(WidgetKind::Disclosure { expanded: *open }, (lx - space, top, label_w + space * 2.0, h), None);
++                }
++            }
++            h
++        }
+         Content::Notice(n) => {
+             // Card: padding, the warning glyph beside the text, and the
+             // action button trailing it; text and button centered on each
+@@ -1392,7 +1486,7 @@ pub(crate) fn content_heap_bytes(content: &Content) -> usize {
+         Content::User(u) => u.sender.as_ref().map_or(0, |c| c.p.heap_bytes()) + u.text.p.heap_bytes() + u.more.p.heap_bytes() + u.files.iter().map(|(_, n)| n.p.heap_bytes()).sum::<usize>(),
+         Content::Tools(t) => super::tools::heap_bytes(t),
+         Content::Chip(c) => c.text.p.heap_bytes(),
+-        Content::Caption { text, .. } => text.p.heap_bytes(),
++        Content::Caption { text, .. } | Content::Compaction { text, .. } => text.p.heap_bytes(),
+         Content::Notice(n) => n.text.p.heap_bytes(),
+         Content::Image { reference } => reference.len(),
+         Content::Working { .. } | Content::Visual(_) => 0,
+diff --git a/crates/mobile/src/layout/tests.rs b/crates/mobile/src/layout/tests.rs
+index 72c10b93..128131b8 100644
+--- a/crates/mobile/src/layout/tests.rs
++++ b/crates/mobile/src/layout/tests.rs
+@@ -365,6 +365,63 @@ fn question_chip_reads_what_was_answered() {
+     assert!(two_lines > one_line, "{two_lines} vs {one_line}");
+ }
+ 
++#[test]
++fn a_compaction_reads_from_the_doc_as_one_divider_whose_summary_opens() {
++    let doc = zeron_doc::schema::SessionDoc::init("compact").unwrap();
++    let entry = |id: &str, role, parts, status| SessionMessageEntry {
++        id: id.into(),
++        role,
++        parts,
++        created_at: 0,
++        device_id: String::new(),
++        status: Some(status),
++        continuation_of: None,
++        duration_ms: None,
++    };
++    let compaction = |post: Option<u64>| MessagePart::Compaction {
++        id: "c0".into(),
++        pre_tokens: Some(240_000),
++        post_tokens: post,
++        summary: post.map(|_| "Carry on from **here**.".to_owned()),
++    };
++    doc.push_message(&entry("u", MessageRole::User, vec![MessagePart::Text { id: "t".into(), text: "/compact".into() }], MessageStatus::Complete)).unwrap();
++    doc.push_message(&entry("a", MessageRole::Assistant, vec![MessagePart::Reasoning { id: "r".into(), text: String::new() }, compaction(None)], MessageStatus::Streaming)).unwrap();
++    let input = |doc: &zeron_doc::schema::SessionDoc| TranscriptInput {
++        entries: doc.read_entries().unwrap().into_iter().map(Arc::new).collect(),
++        ..Default::default()
++    };
++    let mut w = worker(390.0);
++    w.input = input(&doc);
++    let running = w.pass();
++    assert_eq!(running.row_count(), 1, "the bare /compact shows nothing");
++    let row = running.display(0).unwrap();
++    assert_eq!(row.copy_text, "Compacting 240k tokens…");
++    assert!(row.widgets.iter().any(|w| matches!(w.kind, display::WidgetKind::Spinner)));
++    assert!(!row.widgets.iter().any(|w| matches!(w.kind, display::WidgetKind::Disclosure { .. })));
++
++    let doc = zeron_doc::schema::SessionDoc::init("compacted").unwrap();
++    doc.push_message(&entry("a", MessageRole::Assistant, vec![compaction(Some(18_000))], MessageStatus::Complete)).unwrap();
++    let mut w = worker(390.0);
++    w.input = input(&doc);
++    let done = w.pass();
++    assert_eq!(done.row_count(), 1);
++    let row = done.display(0).unwrap();
++    assert_eq!(row.copy_text, "Compacted 240k → 18k tokens");
++    assert!(row.widgets.iter().any(|w| matches!(w.kind, display::WidgetKind::Disclosure { expanded: false })));
++    let key = done.placement(0).unwrap().key;
++    w.builder.expanded.insert(key);
++    w.builder.invalidate(key);
++    let open = w.pass();
++    assert_eq!(open.row_count(), 2);
++    assert!(open.display(1).unwrap().text.contains("Carry on from here."));
++
++    let doc = zeron_doc::schema::SessionDoc::init("cut").unwrap();
++    doc.push_message(&entry("a", MessageRole::Assistant, vec![compaction(None)], MessageStatus::Complete)).unwrap();
++    let mut w = worker(390.0);
++    w.input = input(&doc);
++    assert_eq!(w.pass().display(0).unwrap().copy_text, "Compaction stopped");
++}
++
+ #[test]
+ fn stable_prefix_rows_are_reused_while_streaming() {
+     let mut w = worker(390.0);
