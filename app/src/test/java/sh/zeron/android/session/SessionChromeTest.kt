@@ -4,6 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import sh.zeron.android.composer.ComposerAction
+import sh.zeron.android.composer.ComposerController
+import sh.zeron.android.composer.DeliveryMode
 import uniffi.zeron_core.ChatIndicator
 import uniffi.zeron_core.ComposerState
 import uniffi.zeron_core.TranscriptLoad
@@ -66,6 +69,25 @@ class SessionChromeTest {
     }
 
     @Test
+    fun stopStaysForBackgroundWorkAfterTheTurn() {
+        val waiting = baseChrome(composer(canInterrupt = true, indicator = ChatIndicator.WAITING), null)
+        assertEquals(false, waiting.running)
+        assertEquals(true, waiting.backgroundRunning)
+        assertEquals(false, baseChrome(composer(canInterrupt = false, indicator = ChatIndicator.WAITING), null).backgroundRunning)
+        assertEquals(false, baseChrome(composer(canInterrupt = true, indicator = ChatIndicator.IDLE), null).backgroundRunning)
+
+        fun action(hasContent: Boolean) = ComposerController.deriveAction(
+            running = waiting.running,
+            backgroundRunning = waiting.backgroundRunning,
+            hasContent = hasContent,
+            canSteer = false,
+            preferred = DeliveryMode.Queue,
+        ).action
+        assertEquals(ComposerAction.Stop, action(hasContent = false))
+        assertEquals(ComposerAction.Send, action(hasContent = true))
+    }
+
+    @Test
     fun bannerInputsReadTheComposerTheRowAndConnectivity() {
         val input = ChromeInput(
             chatId = "c",
@@ -105,6 +127,7 @@ class SessionChromeTest {
         room: RoomState = RoomState(connected = true, retryAtMs = null, degraded = false),
         turnRunning: Boolean = false,
         canInterrupt: Boolean = false,
+        indicator: ChatIndicator = ChatIndicator.IDLE,
     ): ComposerState = ComposerState(
         transcriptLoad = TranscriptLoad.READY,
         chatId = "chat-a",
@@ -126,7 +149,7 @@ class SessionChromeTest {
             ),
         ),
         live = LiveStatus(
-            indicator = ChatIndicator.IDLE,
+            indicator = indicator,
             turnRunning = turnRunning,
             workingSinceMs = null,
             streaming = false,

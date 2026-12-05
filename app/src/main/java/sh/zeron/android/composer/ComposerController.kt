@@ -87,6 +87,9 @@ class ComposerController(
     /** A turn is running (`:69`). */
     var running by mutableStateOf(false)
 
+    /** The turn is over, its background work runs on: an empty draft's button is Stop. */
+    var backgroundRunning by mutableStateOf(false)
+
     /** The harness supports mid-turn steering (`:70`, from the engine's advertised capabilities). */
     var canSteer by mutableStateOf(false)
 
@@ -136,7 +139,7 @@ class ComposerController(
 
     /** The action button's derived state — a pure function of the state above (`:579-581`). */
     val actionState: ActionState
-        get() = deriveAction(running, hasContent, canSteer, preferredDelivery)
+        get() = deriveAction(running, backgroundRunning, hasContent, canSteer, preferredDelivery)
 
     /** `@` mentions are live only when searchable (`:66-67`, `:339`). */
     val mentionsEnabled: Boolean
@@ -252,22 +255,24 @@ class ComposerController(
 
         /**
          * The action derivation, `ios:Composer/ComposerBar.swift:579-581`:
-         * - action: `running ? (hasContent ? queue : stop) : send`;
+         * - action: `running ? (hasContent ? queue : stop) : send`, and Stop
+         *   on an empty draft while [backgroundRunning] (nightly 0053);
          * - enabled: Stop is always enabled, everything else needs content;
          * - steering: a queued send would deliver [DeliveryMode.Steer];
          * - deliveryMenu: the long-press menu exists only mid-turn.
          */
         fun deriveAction(
             running: Boolean,
+            backgroundRunning: Boolean,
             hasContent: Boolean,
             canSteer: Boolean,
             preferred: DeliveryMode,
         ): ActionState {
             val action =
-                if (running) {
-                    if (hasContent) ComposerAction.Queue else ComposerAction.Stop
-                } else {
-                    ComposerAction.Send
+                when {
+                    running -> if (hasContent) ComposerAction.Queue else ComposerAction.Stop
+                    backgroundRunning && !hasContent -> ComposerAction.Stop
+                    else -> ComposerAction.Send
                 }
             return ActionState(
                 action = action,

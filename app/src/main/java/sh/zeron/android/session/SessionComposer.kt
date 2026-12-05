@@ -259,6 +259,7 @@ internal fun applyChrome(
     menus: Map<String, ChipMenuProvider>,
 ) {
     c.running = chrome.running
+    c.backgroundRunning = chrome.backgroundRunning
     c.canSteer = chrome.canSteer
     c.placeholder = placeholderOverride ?: chrome.placeholder
     c.chips = chrome.chips

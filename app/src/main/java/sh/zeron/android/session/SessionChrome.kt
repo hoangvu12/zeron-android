@@ -1,6 +1,7 @@
 package sh.zeron.android.session
 
 import sh.zeron.android.composer.ComposerChip
+import uniffi.zeron_core.ChatIndicator
 import uniffi.zeron_core.ComposerState
 import uniffi.zeron_core.SessionRow
 import uniffi.zeron_core.TranscriptLoad
@@ -34,6 +35,8 @@ data class SessionChrome(
     val subtitle: String = "",
     /** `composer.live.turnRunning && composer.live.canInterrupt`. */
     val running: Boolean = false,
+    /** The turn is over and the agent waits on background work a Stop ends (`ChatIndicator.WAITING`). */
+    val backgroundRunning: Boolean = false,
     /** `composer.host.capabilities.midTurnSteering ?: false`. */
     val canSteer: Boolean = false,
     /** `"Message <harness label>"` (`CoreSessionSource.swift:49`). */
@@ -184,6 +187,7 @@ internal fun baseChrome(c: ComposerState, row: SessionRow?, parentTitle: String?
         // A turn only counts as running while a stop can reach it
         // (`CoreSessionSource.swift:101`): otherwise Stop would land on a later turn.
         running = c.live.turnRunning && c.live.canInterrupt,
+        backgroundRunning = c.live.canInterrupt && c.live.indicator == ChatIndicator.WAITING,
         canSteer = c.host.capabilities.midTurnSteering ?: false,
         placeholder = "Message ${row?.harnessLabel ?: "the agent"}",
         uploadProgress = c.transferProgress,
