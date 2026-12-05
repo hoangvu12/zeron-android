@@ -113,10 +113,19 @@ fn names_skip_rules_and_counts() {
         assert!(path.is_file(), "missing {}", expected);
     }
 
-    // Brand marks and the logo produce nothing, in either pipeline. (A
-    // *file* icon legitimately named `julia-markdown` is not a brand mark.)
+    // The line icons' brand marks and the logo produce nothing, in either
+    // pipeline. (An extra icon of the same name, `icons/github-mark.svg`,
+    // converts like any other extra; a *file* icon named `julia-markdown`
+    // is not a mark.)
+    for entry in std::fs::read_dir(repo_root().join("zeron/assets/icons")).unwrap() {
+        let file = entry.unwrap().file_name().to_string_lossy().into_owned();
+        let extra = repo_root().join("icons").join(&file).is_file();
+        if let Some(stem) = file.strip_suffix("-mark.svg").filter(|_| !extra) {
+            let drawable = res_out.join("drawable").join(format!("zi_{}_mark.xml", stem.replace('-', "_")));
+            assert!(!drawable.exists(), "{} must not exist", drawable.display());
+        }
+    }
     for name in snapshot(&res_out).iter().map(|(name, _)| name) {
-        assert!(!name.ends_with("_mark.xml"), "{name} must not exist");
         assert!(!name.contains("zeron_logo"), "{name} must not exist");
     }
     for name in snapshot(&assets_out).iter().map(|(name, _)| name) {
