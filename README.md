@@ -17,7 +17,7 @@ Zeron's iPhone app, on Zeron's own Rust mobile core.
 ## Layout
 
 ```
-zeron/        git submodule: zeronsh/zeron, pinned to a release tag (v0.3.7)
+zeron/        git submodule: zeronsh/zeron, pinned to a release tag (v0.3.23)
 core-patches/ patches applied to zeron/ before the core is built (see below)
 app/          the Android app
 buildSrc/     Gradle helpers (prebuilt-core import, assets, fonts, chimes, licences)
@@ -63,36 +63,28 @@ its working tree, in name order, before every core build
 their contents are part of the core cache key. `git -C zeron status` shows them
 as local changes; `bash scripts/core-patches.sh --revert` takes them back out.
 
-- `0001-nightly-agent-messages.patch`: `crates/proto/src/agent_messages.rs`
-  as the Zeron v3 nightly has it. The nightly's engines write child-chat
-  reports (`[Report from Zeron chat …]`), parent→child messages and Zeron
-  notes into chats; upstream's parser shows those as raw bracketed headers,
-  the nightly's as "from <chat>" over the body. It is the only part of the
-  nightly the phone core needs (pure string parsing: nothing on the wire
-  changes), so it rides on the tag instead of pinning the nightly tree. The
-  patch only adds the nightly's lines to the tag's own file, keeping what the
-  tag has there (e.g. `attributed`).
+- `0001-auto-access-wire.patch`: Auto access mode as the Zeron v3
+  nightly's engines put it on the wire. Upstream's Auto (`AccessMode::Auto`)
+  goes as `access: "supervised"` plus `autoAccess: true` there, so engines
+  from before Auto can still read it (nightly
+  `patches/0020-auto-mode-old-peers.patch`). The patch is that patch's
+  `crates/proto` part (`access_wire.rs` and the serde attributes on
+  `ChatConfig` and `RunRequest`), plus a `crates/mobile` test. Without it
+  the phone reads an Auto chat as Supervised and writes Supervised back
+  with any model or reasoning change.
 
-  To refresh it from `hoangvu12/zeron-nightly` (its `agent_messages.rs`
-  changes are in `patches/0007-child-chats-report-back.patch` and
-  `patches/0009-child-reports-follow-ups.patch`; add any later patch that
-  touches the file, in the nightly's order):
+  To refresh it from `hoangvu12/zeron-nightly`:
 
   ```sh
   bash scripts/core-patches.sh --revert            # zeron/ back to the tag
-  for p in 0007-child-chats-report-back 0009-child-reports-follow-ups; do
-    git -C ../zeron-nightly show origin/main:patches/$p.patch \
-      | git -C zeron apply --include=crates/proto/src/agent_messages.rs
-  done
-  git -C zeron diff > /tmp/nightly.diff
-  # keep the header paragraph at the top of the patch file, then the new diff
-  sed -n '/^diff --git/q;p' core-patches/0001-nightly-agent-messages.patch > /tmp/header
-  cat /tmp/header /tmp/nightly.diff > core-patches/0001-nightly-agent-messages.patch
-  (cd zeron && cargo test -p zeron-proto agent_messages && cargo check -p zeron-mobile)
+  git -C ../zeron-nightly show origin/main:patches/0020-auto-mode-old-peers.patch \
+    | git -C zeron apply --include='crates/proto/*'
+  # keep the header paragraph and the crates/mobile test from the old patch
+  (cd zeron && cargo test -p zeron-proto access_wire && cargo test -p zeron-mobile --lib auto_access)
   ```
 
-  If a hunk no longer applies after a pin bump, apply the nightly patches to
-  the old tag, then rebase that change onto the new one in `zeron/` by hand.
+  If it no longer applies after a pin bump, apply the old patch to the old
+  tag, then rebase that change onto the new one in `zeron/` by hand.
 
 ## License
 

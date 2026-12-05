@@ -93,7 +93,7 @@ internal object TranscriptIcons {
 
     /**
      * The 15 `tool-*` stems the iOS ToolIcons catalog carries → the #13
-     * VectorDrawables (Zeron's `crates/ui/assets/icons` line SVGs, the
+     * VectorDrawables (Zeron's `assets/icons` line SVGs, the
      * same geometry; the four stems the core never emits are kept for
      * catalog parity). A literal table, never `Resources.getIdentifier`
      * (reflection, slow, breaks resource shrinking).

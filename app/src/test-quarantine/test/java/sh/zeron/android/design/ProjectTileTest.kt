@@ -102,7 +102,7 @@ class ProjectTileTest {
     // -------------------------------------------------- the font-byte pin
 
     /**
-     * Reads `crates/ui/assets/fonts/GeistMono-Medium.ttf` (byte-identical
+     * Reads `assets/fonts/GeistMono-Medium.ttf` (byte-identical
      * to the APK asset and to `ios:Fonts/`) and pins
      * [GeistMetrics.CAP_HEIGHT] to the OS/2 table's `sCapHeight`: the
      * tile's vertical centring is a font-metric property, and Android's
@@ -114,7 +114,7 @@ class ProjectTileTest {
      */
     @Test
     fun capHeightIsPinnedToTheGeistMonoMediumAsset() {
-        val ttf = File(TestRepoRoot.root(), "crates/ui/assets/fonts/GeistMono-Medium.ttf").readBytes()
+        val ttf = File(TestRepoRoot.root(), "assets/fonts/GeistMono-Medium.ttf").readBytes()
         assertEquals("TrueType magic", 0x00010000, ((u16(ttf, 0).toInt() shl 16) or u16(ttf, 2).toInt()))
 
         var os2 = -1

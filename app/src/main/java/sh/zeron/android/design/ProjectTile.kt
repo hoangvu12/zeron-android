@@ -257,7 +257,7 @@ fun rememberProjectTilePainter(name: String, colorIndex: Int, side: Dp = 14.dp):
  * The desktop's `git-branch` template glyph — `BranchIcon`
  * (`ios:Design/ProjectTile.swift:35-46`), on the #13 pipeline's
  * `zi_git_branch` VectorDrawable (geometrically identical to
- * `crates/ui/assets/icons/git-branch.svg`; the stroke scales with the
+ * `assets/icons/git-branch.svg`; the stroke scales with the
  * vector — 0.8125 pt at side 13, no ×1.15 boost).
  *
  * Not routed through ticket 06's [Icon]: that reserves a

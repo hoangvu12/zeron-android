@@ -24,7 +24,7 @@ fn gradient_file_icon_rasterizes_opaque_at_96() {
     // `next.svg` uses linearGradients: it needs a real rasterizer, which is
     // the point of this pipeline.
     let svg = repo_root()
-        .join("zeron/crates/ui/assets/file-icons")
+        .join("zeron/assets/file-icons")
         .join("files/next.svg");
     let png = zeron_android_assets::raster_png(&svg, 96).unwrap();
 

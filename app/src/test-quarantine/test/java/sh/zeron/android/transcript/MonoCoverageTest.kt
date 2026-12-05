@@ -34,7 +34,7 @@ class MonoCoverageTest {
         val root = System.getProperty("zeron.repoRoot")
             ?: throw AssertionError("zeron.repoRoot is not set; run from the Gradle test task")
         for (name in MONO_FACES) {
-            val file = File(root, "crates/ui/assets/fonts/$name")
+            val file = File(root, "assets/fonts/$name")
             assertTrue("missing font: ${file.path}", file.isFile)
             val font = Font.createFont(Font.TRUETYPE_FONT, file)
             val covered = ArrayList<Int>()

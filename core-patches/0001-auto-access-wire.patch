@@ -1,0 +1,336 @@
+Auto access mode on the wire, as the Zeron v3 nightly's engines send it.
+
+hoangvu12/zeron-nightly patches/0020-auto-mode-old-peers.patch, its
+crates/proto part: a chat's or a run's Auto goes as `access: "supervised"`
+plus `autoAccess: true`, and reads back as Auto (a plain "auto" still
+reads as Auto). Without it the phone reads an Auto chat as Supervised and
+writes that back with any config change (a model or reasoning pick).
+Adds crates/mobile's test of that path.
+
+Refresh: see README, "Core patches".
+diff --git a/crates/mobile/src/client_ffi/auto_access_tests.rs b/crates/mobile/src/client_ffi/auto_access_tests.rs
+new file mode 100644
+index 00000000..58a13663
+--- /dev/null
++++ b/crates/mobile/src/client_ffi/auto_access_tests.rs
+@@ -0,0 +1,62 @@
++use std::sync::Arc;
++
++use zeron_proto::AccessMode;
++
++use super::*;
++
++struct Quiet;
++
++impl ClientListener for Quiet {
++    fn on_event(&self, _: ClientEvent) {}
++}
++
++fn demo_client(data_dir: &std::path::Path) -> Arc<CoreClient> {
++    CoreClient::new(
++        CoreConfig {
++            edge_url: "https://edge.invalid".into(),
++            data_dir: data_dir.to_string_lossy().into_owned(),
++            device_id: "android-test".into(),
++            device_name: "Test phone".into(),
++            platform: "android".into(),
++            app_version: "0".into(),
++            relay_layer: false,
++        },
++        Credentials::Demo {
++            options: DemoOptions {
++                fixture: DemoFixture::Standard,
++                transcript_scale: TranscriptScale::Normal,
++                stream_speed: StreamSpeed::Fast,
++                long_reply: false,
++            },
++        },
++        Arc::new(Quiet),
++    )
++    .unwrap()
++}
++
++#[test]
++fn a_model_change_from_the_phone_keeps_an_engines_auto_chat_auto() {
++    let dir = std::env::temp_dir().join(format!("zeron-mobile-auto-access-{}", std::process::id()));
++    let client = demo_client(&dir);
++    let chat_id = "chat-veil".to_string();
++    let seeded = client.client().session_config(&chat_id).expect("seeded chat config");
++
++    let mut engine_wire = serde_json::to_value(&seeded).unwrap();
++    engine_wire["access"] = serde_json::json!("supervised");
++    engine_wire["autoAccess"] = serde_json::json!(true);
++    let engine_config: zc::ChatConfig = serde_json::from_value(engine_wire).unwrap();
++    client.client().set_session_config(&chat_id, &engine_config).unwrap();
++
++    let mut picked = client.session_config(chat_id.clone()).unwrap();
++    picked.model = Some("a-different-model".into());
++    client.set_session_config(chat_id.clone(), picked).unwrap();
++
++    let stored = client.client().session_config(&chat_id).unwrap();
++    assert_eq!(stored.model.as_deref(), Some("a-different-model"));
++    assert_eq!(stored.access, AccessMode::Auto);
++    let wire = serde_json::to_value(&stored).unwrap();
++    assert_eq!((&wire["access"], &wire["autoAccess"]), (&serde_json::json!("supervised"), &serde_json::json!(true)));
++
++    client.shutdown();
++    let _ = std::fs::remove_dir_all(dir);
++}
+diff --git a/crates/mobile/src/client_ffi/mod.rs b/crates/mobile/src/client_ffi/mod.rs
+index 37d314eb..11bbf01f 100644
+--- a/crates/mobile/src/client_ffi/mod.rs
++++ b/crates/mobile/src/client_ffi/mod.rs
+@@ -11,6 +11,8 @@
+ //! through [`CoreClient::session_handle`] → [`zeron_client::SessionHandle`]
+ //! (`snapshot()` / `subscribe()`), never over FFI.
+ 
++#[cfg(test)]
++mod auto_access_tests;
+ mod cloud;
+ pub(crate) mod companions;
+ mod providers;
+diff --git a/crates/proto/src/access_wire.rs b/crates/proto/src/access_wire.rs
+new file mode 100644
+index 00000000..3d08931f
+--- /dev/null
++++ b/crates/proto/src/access_wire.rs
+@@ -0,0 +1,195 @@
++//! How an [`AccessMode`] crosses devices. Engines from before Auto (0.3.7,
++//! and nightlies before 4b983c6c8) know only supervised, auto-accept-edits
++//! and full-access. They fail a whole message that holds any other value:
++//! the harness catalog, a chat row or a run. So "auto" never goes in a field
++//! they read. The catalog's `accessModes` lists only the modes they know,
++//! and `autoAccessMode` says Auto is offered too. A chat's or a run's
++//! `access` holds [`OLD_READER_AUTO`], and `autoAccess` says the mode is
++//! Auto. Old engines ignore the new fields, and this build reads them back
++//! into one value. A plain "auto" (sent by an engine that did) still reads
++//! as Auto.
++
++use std::ops::Not;
++
++use serde::{Deserialize, Deserializer, Serialize, Serializer};
++use serde_json::Value;
++
++use crate::AccessMode;
++
++/// What an engine from before Auto runs instead of Auto: supervised, which
++/// is stricter than Auto and honored by every agent that honors any mode.
++/// (Auto-accept-edits is nearer, but an old engine runs an agent that
++/// lacks a mode with full access.)
++pub const OLD_READER_AUTO: AccessMode = AccessMode::Supervised;
++
++fn for_old_readers(mode: AccessMode) -> AccessMode {
++    if mode == AccessMode::Auto { OLD_READER_AUTO } else { mode }
++}
++
++/// A chat's or a run's `access`, as `#[serde(flatten, with = "access_wire::mode")]`.
++pub mod mode {
++    use super::*;
++
++    #[derive(Serialize, Deserialize)]
++    struct Wire {
++        #[serde(default, skip_serializing_if = "AccessMode::is_full_access")]
++        access: AccessMode,
++        #[serde(default, rename = "autoAccess", skip_serializing_if = "Not::not")]
++        auto_access: bool,
++    }
++
++    pub fn serialize<S: Serializer>(mode: &AccessMode, serializer: S) -> Result<S::Ok, S::Error> {
++        Wire {
++            access: for_old_readers(*mode),
++            auto_access: *mode == AccessMode::Auto,
++        }
++        .serialize(serializer)
++    }
++
++    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<AccessMode, D::Error> {
++        let wire = Wire::deserialize(deserializer)?;
++        Ok(if wire.auto_access { AccessMode::Auto } else { wire.access })
++    }
++}
++
++/// A harness catalog's `accessModes`, as `#[serde(flatten, with = "access_wire::modes")]`.
++pub mod modes {
++    use super::*;
++
++    #[derive(Serialize, Deserialize)]
++    struct Wire {
++        #[serde(default, rename = "accessModes", skip_serializing_if = "Vec::is_empty")]
++        access_modes: Vec<AccessMode>,
++        #[serde(default, rename = "autoAccessMode", skip_serializing_if = "Not::not")]
++        auto_access_mode: bool,
++    }
++
++    pub fn serialize<S: Serializer>(modes: &[AccessMode], serializer: S) -> Result<S::Ok, S::Error> {
++        Wire {
++            access_modes: modes.iter().copied().filter(|m| *m != AccessMode::Auto).collect(),
++            auto_access_mode: modes.contains(&AccessMode::Auto),
++        }
++        .serialize(serializer)
++    }
++
++    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<AccessMode>, D::Error> {
++        let Wire { mut access_modes, auto_access_mode } = Wire::deserialize(deserializer)?;
++        if auto_access_mode && !access_modes.contains(&AccessMode::Auto) {
++            // In its place among the modes, least to most trusting.
++            let at = access_modes
++                .iter()
++                .position(|m| *m == AccessMode::FullAccess)
++                .unwrap_or(access_modes.len());
++            access_modes.insert(at, AccessMode::Auto);
++        }
++        Ok(access_modes)
++    }
++}
++
++/// The access mode of a chat's config or a run request held as JSON, read
++/// as [`mode`] reads it. Missing or unknown reads as full access, as
++/// [`AccessMode`]'s default.
++pub fn read(object: &Value) -> AccessMode {
++    mode::deserialize(object).unwrap_or_default()
++}
++
++/// Sets `mode` on a chat's config or a run request held as JSON, as
++/// [`mode`] writes it.
++pub fn write(object: &mut Value, mode: AccessMode) {
++    object["access"] = serde_json::json!(for_old_readers(mode));
++    if mode == AccessMode::Auto {
++        object["autoAccess"] = Value::Bool(true);
++    } else if let Some(map) = object.as_object_mut() {
++        map.remove("autoAccess");
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use serde_json::json;
++
++    use super::*;
++    use crate::{ChatConfig, HarnessId, RunRequest, SandboxLevel};
++
++    /// [`AccessMode`] as engines from before Auto have it.
++    #[derive(Debug, PartialEq, Deserialize)]
++    #[serde(rename_all = "kebab-case")]
++    enum OldAccessMode {
++        Supervised,
++        AutoAcceptEdits,
++        FullAccess,
++    }
++
++    #[derive(Debug, Deserialize)]
++    struct OldChatConfig {
++        #[serde(default)]
++        access: Option<OldAccessMode>,
++    }
++
++    fn config(access: AccessMode) -> ChatConfig {
++        ChatConfig {
++            harness: HarnessId::ClaudeCode,
++            model: None,
++            reasoning: None,
++            model_options: Default::default(),
++            sandbox: SandboxLevel::WorkspaceWrite,
++            access,
++            plan: false,
++        }
++    }
++
++    #[test]
++    fn an_old_reader_reads_auto_as_supervised_and_a_new_one_round_trips_it() {
++        let wire = serde_json::to_value(config(AccessMode::Auto)).unwrap();
++        assert_eq!((&wire["access"], &wire["autoAccess"]), (&json!("supervised"), &json!(true)));
++        let old: OldChatConfig = serde_json::from_value(wire.clone()).unwrap();
++        assert_eq!(old.access, Some(OldAccessMode::Supervised));
++        let new: ChatConfig = serde_json::from_value(wire).unwrap();
++        assert_eq!(new, config(AccessMode::Auto));
++    }
++
++    #[test]
++    fn other_modes_go_as_before() {
++        for access in AccessMode::ALL {
++            let wire = serde_json::to_value(config(access)).unwrap();
++            assert!(wire.get("autoAccess").is_none());
++            assert_eq!(wire.get("access").is_none(), access == AccessMode::FullAccess);
++            assert_eq!(serde_json::from_value::<ChatConfig>(wire).unwrap().access, access);
++        }
++    }
++
++    #[test]
++    fn a_plain_auto_from_an_engine_that_sent_one_still_reads_as_auto() {
++        let mut wire = serde_json::to_value(config(AccessMode::Supervised)).unwrap();
++        wire["access"] = json!("auto");
++        assert_eq!(serde_json::from_value::<ChatConfig>(wire.clone()).unwrap().access, AccessMode::Auto);
++        assert_eq!(read(&wire), AccessMode::Auto);
++    }
++
++    #[test]
++    fn a_run_request_carries_auto_the_same_way() {
++        let wire = json!({
++            "prompt": "hi", "model": null, "reasoning": null, "cwd": "/",
++            "sandbox": "workspace-write", "resume": null,
++            "access": "supervised", "autoAccess": true,
++        });
++        let request: RunRequest = serde_json::from_value(wire).unwrap();
++        assert_eq!(request.access, AccessMode::Auto);
++        let back = serde_json::to_value(&request).unwrap();
++        assert_eq!((&back["access"], &back["autoAccess"]), (&json!("supervised"), &json!(true)));
++        let old: OldChatConfig = serde_json::from_value(back).unwrap();
++        assert_eq!(old.access, Some(OldAccessMode::Supervised));
++    }
++
++    #[test]
++    fn json_helpers_read_and_write_the_wire_form() {
++        let mut object = json!({ "access": "full-access" });
++        write(&mut object, AccessMode::Auto);
++        assert_eq!(object, json!({ "access": "supervised", "autoAccess": true }));
++        assert_eq!(read(&object), AccessMode::Auto);
++        write(&mut object, AccessMode::AutoAcceptEdits);
++        assert_eq!(object, json!({ "access": "auto-accept-edits" }));
++        assert_eq!(read(&object), AccessMode::AutoAcceptEdits);
++        assert_eq!(read(&json!({})), AccessMode::FullAccess);
++    }
++}
+diff --git a/crates/proto/src/agent.rs b/crates/proto/src/agent.rs
+index bcd06aac..6c036682 100644
+--- a/crates/proto/src/agent.rs
++++ b/crates/proto/src/agent.rs
+@@ -610,8 +610,9 @@ pub struct RunRequest {
+     pub auto_approve: bool,
+     /// What the agent may do without asking (see [`AccessMode`]). Additive +
+     /// serde-defaulted: a request from a client predating modes runs with
+-    /// full access, as every run did then.
+-    #[serde(default, skip_serializing_if = "AccessMode::is_full_access")]
++    /// full access, as every run did then. Auto goes as `autoAccess` beside
++    /// it, for hosts from before Auto ([`crate::access_wire`]).
++    #[serde(flatten, with = "crate::access_wire::mode")]
+     pub access: AccessMode,
+     /// Plan mode: the agent explores and proposes a plan instead of
+     /// changing anything. Honored by harnesses that advertise it.
+diff --git a/crates/proto/src/entities.rs b/crates/proto/src/entities.rs
+index 417d7aac..055e11d9 100644
+--- a/crates/proto/src/entities.rs
++++ b/crates/proto/src/entities.rs
+@@ -233,8 +233,9 @@ pub struct ChatConfig {
+     pub model_options: serde_json::Map<String, serde_json::Value>,
+     pub sandbox: SandboxLevel,
+     /// The chat's access mode; absent on chats created before modes, which
+-    /// ran with full access.
+-    #[serde(default, skip_serializing_if = "AccessMode::is_full_access")]
++    /// ran with full access. Auto goes as `autoAccess` beside it, for
++    /// engines from before Auto ([`crate::access_wire`]).
++    #[serde(flatten, with = "crate::access_wire::mode")]
+     pub access: AccessMode,
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+     pub plan: bool,
+diff --git a/crates/proto/src/lib.rs b/crates/proto/src/lib.rs
+index b7d40e96..faa77755 100644
+--- a/crates/proto/src/lib.rs
++++ b/crates/proto/src/lib.rs
+@@ -3,6 +3,7 @@
+ //! Ported from zeron's `packages/control/src/wire.ts` + `packages/harness/src/types.ts`.
+ //! Context occupancy is replicated per chat; billing `Usage` remains a harness passthrough.
+ 
++pub mod access_wire;
+ pub mod agent;
+ pub mod agent_messages;
+ pub mod attachment_mentions;

@@ -28,8 +28,8 @@ object RepoPaths {
         return dir
     }
 
-    /** Zeron's shared UI assets: `zeron/crates/ui/assets`. */
-    fun uiAssets(project: Project): File = zeron(project).resolve("crates/ui/assets")
+    /** Zeron's shared UI assets: `zeron/assets`. */
+    fun uiAssets(project: Project): File = zeron(project).resolve("assets")
 
     /** The vendored icon pipeline's Cargo manifest. */
     fun androidAssetsManifest(project: Project): File =

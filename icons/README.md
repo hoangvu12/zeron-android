@@ -10,13 +10,13 @@ is a copy of Zeron's (upstream 2a2212c70).
 |---|---|---|
 | `tab-chat.svg`, `tab-settings.svg` | iOS tab glyphs, `apps/ios/Zeron/Assets.xcassets/TabIcons/` at upstream `zeronsh/zeron` sha `edb23db4b409df035808e38c44180d1c7a2d2d7e` | MIT (upstream) |
 | `file-icons-dark/*-dark.svg` (198) | iOS dark-appearance variants, `apps/ios/Zeron/Assets.xcassets/FileIcons/` at the same sha | MIT (upstream); art from vscode-symbols |
-| `github-mark.svg` | A copy of Zeron's `crates/ui/assets/icons/github-mark.svg` (the generator skips `*-mark.svg` line icons, which are painted from paths; Cloud's GitHub rows tint this one as an icon, #51) | GitHub's mark, as upstream uses it |
-| `zeron.svg` | A copy of Zeron's `apps/android/icons/zeron.svg` at upstream 2a2212c70 (the 780 × 780 app-icon mark, za: `zi_zeron`; the generator skips `crates/ui/assets/icons/zeron-logo.svg`), with `width`/`height` added so the drawable is 24 dp: the notification icon and the welcome mark | Zeron |
+| `github-mark.svg` | A copy of Zeron's `assets/icons/github-mark.svg` (the generator skips `*-mark.svg` line icons, which are painted from paths; Cloud's GitHub rows tint this one as an icon, #51) | GitHub's mark, as upstream uses it |
+| `zeron.svg` | A copy of Zeron's `apps/android/icons/zeron.svg` at upstream 2a2212c70 (the 780 × 780 app-icon mark, za: `zi_zeron`; the generator skips `assets/icons/zeron-logo.svg`), with `width`/`height` added so the drawable is 24 dp: the notification icon and the welcome mark | Zeron |
 
 The light file/folder icons and the line icons are **not** imported: they
-already live in `crates/ui/assets/{icons,file-icons}/` and the generator
+already live in `assets/{icons,file-icons}/` and the generator
 reads them there. Dark-variant provenance and the vscode-symbols license
-live in `crates/ui/assets/file-icons/LICENSE.symbols`, copied into the APK
+live in `assets/file-icons/LICENSE.symbols`, copied into the APK
 at `assets/licenses/vscode-symbols-LICENSE.txt`.
 
 ## Solar Icons

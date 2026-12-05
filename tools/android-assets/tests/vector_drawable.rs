@@ -12,7 +12,7 @@ fn repo_root() -> &'static Path {
 }
 
 fn icon(name: &str) -> std::path::PathBuf {
-    repo_root().join("zeron/crates/ui/assets/icons").join(name)
+    repo_root().join("zeron/assets/icons").join(name)
 }
 
 #[test]

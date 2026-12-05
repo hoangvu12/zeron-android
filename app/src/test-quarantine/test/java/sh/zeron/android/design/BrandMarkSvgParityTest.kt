@@ -8,7 +8,7 @@ import java.io.File
 
 /**
  * The path data in [BrandMark] must stay byte-identical to the desktop's
- * SVG assets (`crates/ui/assets/icons/<name>-mark.svg`), so the marks match
+ * SVG assets (`assets/icons/<name>-mark.svg`), so the marks match
  * the desktop/iOS glyphs exactly. If this fails after a desktop icon change,
  * re-run `apps/android/scripts/gen_brand_mark_paths.py`.
  */
@@ -17,15 +17,15 @@ class BrandMarkSvgParityTest {
     private val dRegex = Regex("""\sd="([^"]*)"""")
     private val viewBoxRegex = Regex("""viewBox="([^"]*)"""")
 
-    /** Walks up from the module directory to the repo root (crates/ui/assets/icons). */
+    /** Walks up from the module directory to the repo root (assets/icons). */
     private fun iconsDir(): File {
         var dir: File? = File("").absoluteFile
         while (dir != null) {
-            val icons = File(dir, "crates/ui/assets/icons")
+            val icons = File(dir, "assets/icons")
             if (icons.isDirectory) return icons
             dir = dir.parentFile
         }
-        throw AssertionError("crates/ui/assets/icons not found above ${File("").absoluteFile}")
+        throw AssertionError("assets/icons not found above ${File("").absoluteFile}")
     }
 
     private fun svgFor(mark: BrandMark): String =

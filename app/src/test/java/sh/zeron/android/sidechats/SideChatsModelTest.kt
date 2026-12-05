@@ -109,6 +109,10 @@ class SideChatsModelTest {
         val mirrored = SideChatsAgent.from(
             SubagentRow(
                 id = "t1",
+                chatId = null,
+                deviceName = null,
+                harness = null,
+                asks = false,
                 docId = "engine:v1:k:chat--sub--t1",
                 title = "Audit the repo",
                 model = "haiku",

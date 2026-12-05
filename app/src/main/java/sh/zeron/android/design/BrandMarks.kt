@@ -31,13 +31,13 @@ import kotlin.math.min
 /**
  * Harness brand marks (android-ui-parity #13), the Android port of
  * `ios:Design/BrandMarks.swift`: the exact SVG path data the desktop bundles
- * (`crates/ui/assets/icons/<name>-mark.svg`), parsed once with androidx's
+ * (`assets/icons/<name>-mark.svg`), parsed once with androidx's
  * [PathParser] after [SvgPathTokens.normalize] splits packed arc flags, and
  * drawn as a tinted glyph — Claude Code and `mock` keep the desktop's Claude
  * orange and Muse its blue; every other mark takes the caller's tint.
  */
 enum class BrandMark(
-    /** `crates/ui/assets/icons/<svgName>-mark.svg` (tests use it). */
+    /** `assets/icons/<svgName>-mark.svg` (tests use it). */
     val svgName: String,
     val viewBoxWidth: Float,
     val viewBoxHeight: Float,

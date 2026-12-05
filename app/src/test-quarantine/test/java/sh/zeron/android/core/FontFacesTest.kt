@@ -112,7 +112,7 @@ class FontFacesTest {
 
     @Test
     fun geistMetricsMatchFontTools() {
-        // fontTools on crates/ui/assets/fonts/*.ttf: hhea == OS/2 typo,
+        // fontTools on assets/fonts/*.ttf: hhea == OS/2 typo,
         // usWin metrics differ (Mono descent 394) — see the ticket table.
         assertEquals(1.005f, GeistMetrics.ASCENT)
         assertEquals(0.295f, GeistMetrics.DESCENT)

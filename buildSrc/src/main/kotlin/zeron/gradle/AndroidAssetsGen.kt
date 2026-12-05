@@ -23,7 +23,7 @@ import javax.inject.Inject
  * The generator is vendored as a standalone Cargo package under
  * `tools/android-assets` (its own `Cargo.lock`), run with
  * `cargo run --locked --release --manifest-path tools/android-assets/Cargo.toml`.
- * It reads Zeron's shared icons from `zeron/crates/ui/assets` and this
+ * It reads Zeron's shared icons from `zeron/assets` and this
  * repository's Android-only icons from `icons/`.
  *
  * Deterministic by contract (see `tools/android-assets/tests/pipeline.rs`),

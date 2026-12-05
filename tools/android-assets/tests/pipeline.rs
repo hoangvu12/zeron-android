@@ -13,7 +13,7 @@ fn repo_root() -> &'static Path {
 /// The skip rule restated independently of the implementation: this test
 /// counts what should convert, so a bug in the rule fails here too.
 fn line_icon_count() -> usize {
-    let dir = repo_root().join("zeron/crates/ui/assets/icons");
+    let dir = repo_root().join("zeron/assets/icons");
     let mut n = 0;
     for entry in std::fs::read_dir(&dir).unwrap() {
         let name = entry.unwrap().file_name().to_string_lossy().into_owned();
@@ -27,7 +27,7 @@ fn line_icon_count() -> usize {
 fn light_file_icon_count() -> usize {
     let mut n = 0;
     for kind in ["files", "folders"] {
-        let dir = repo_root().join("zeron/crates/ui/assets/file-icons").join(kind);
+        let dir = repo_root().join("zeron/assets/file-icons").join(kind);
         for entry in std::fs::read_dir(&dir).unwrap() {
             if entry.unwrap().path().extension().is_some_and(|e| e == "svg") {
                 n += 1;

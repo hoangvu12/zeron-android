@@ -10,7 +10,7 @@ import org.junit.Test
 /**
  * The packaged chimes (android-app#28): the three raw resources the
  * syncChimes Gradle task stages are byte-identical to the desktop chimes
- * under crates/ui/assets/sounds (done, request, attention) — the channels
+ * under assets/sounds (done, request, attention) — the channels
  * play exactly the bytes the desktop plays. Plain JVM over the zeron.*
  * system properties the build sets (the GeneratedAssetsTest pattern).
  */
@@ -35,7 +35,7 @@ class ChimeBytesTest {
             // The pinned digest…
             assertEquals("$name differs from the desktop chime", sha, sha256(bytes))
             // …and the actual source file, both at once.
-            val source = repoRoot.resolve("crates/ui/assets/sounds/${name.removePrefix("chime_")}.wav")
+            val source = repoRoot.resolve("assets/sounds/${name.removePrefix("chime_")}.wav")
             assertArrayEquals("$name is not byte-identical to $source", source.readBytes(), bytes)
             // A WAV, and long enough to be a real chime (0.52–0.65 s at
             // 48 kHz 16-bit stereo ≈ 50–62 kB).

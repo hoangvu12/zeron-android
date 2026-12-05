@@ -22,7 +22,7 @@ import java.io.File
  */
 abstract class FontsSync : DefaultTask() {
 
-    /** The 12 faces, `crates/ui/assets/fonts/<file>`. */
+    /** The 12 faces, `assets/fonts/<file>`. */
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val fontFiles: ConfigurableFileCollection

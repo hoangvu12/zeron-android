@@ -12,7 +12,7 @@ import java.io.File
 
 /**
  * Copies the desktop's session chimes into the generated APK resources
- * (android-app#28): `crates/ui/assets/sounds/{done,request,attention}.wav`
+ * (android-app#28): `assets/sounds/{done,request,attention}.wav`
  * → `res/raw/chime_*.wav`, byte-identical — the channel sounds must be the
  * exact bytes the desktop plays (the ticket's SHA-256 pins). `appshot.wav`
  * is deliberately NOT copied; #699 committed mastered `fx_chime_*` copies,

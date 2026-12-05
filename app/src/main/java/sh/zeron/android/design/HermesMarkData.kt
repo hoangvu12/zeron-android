@@ -1,4 +1,4 @@
-// GENERATED from crates/ui/assets/icons/<name>-mark.svg by
+// GENERATED from assets/icons/<name>-mark.svg by
 // apps/android/scripts/gen_brand_mark_paths.py. Do not hand-edit:
 // BrandMarkSvgParityTest fails if this drifts from the desktop assets.
 package sh.zeron.android.design

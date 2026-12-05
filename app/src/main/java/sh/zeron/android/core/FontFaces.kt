@@ -14,7 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
  * maps `FaceRole` to `Face` by ordinal and asserts the names, so never
  * reorder or insert.
  *
- * All 12 files are `.ttf` and byte-identical to `crates/ui/assets/fonts/`
+ * All 12 files are `.ttf` and byte-identical to `assets/fonts/`
  * (the bytes the Rust layout engine measures); `android-app#13` copies them
  * into the APK at `assets/fonts/<file>.ttf`. Zeron's repo also carries
  * GeistMono Bold/MediumItalic/SemiBoldItalic/BoldItalic — they are not

@@ -270,7 +270,7 @@ mod layout {
     use std::path::{Path, PathBuf};
 
     pub fn line_icons(repo: &Path) -> PathBuf {
-        repo.join("zeron/crates/ui/assets/icons")
+        repo.join("zeron/assets/icons")
     }
 
     pub fn extra_icons(repo: &Path) -> PathBuf {
@@ -282,7 +282,7 @@ mod layout {
     }
 
     pub fn light_file_icons(repo: &Path) -> PathBuf {
-        repo.join("zeron/crates/ui/assets/file-icons")
+        repo.join("zeron/assets/file-icons")
     }
 }
 

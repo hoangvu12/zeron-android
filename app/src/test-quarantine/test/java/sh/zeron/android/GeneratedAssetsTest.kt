@@ -47,7 +47,7 @@ class GeneratedAssetsTest {
         // The app's own list is the source of truth here: this test then
         // verifies the Gradle sync produced exactly those faces.
         for (file in sh.zeron.android.core.FontAssets.FILES) {
-            val source = repoRoot.resolve("crates/ui/assets/fonts").resolve(file)
+            val source = repoRoot.resolve("assets/fonts").resolve(file)
             val generated = generatedFonts.resolve("fonts").resolve(file)
             assertTrue("$file missing from the generated fonts", generated.isFile)
             assertArrayEquals("$file differs from the source face", source.readBytes(), generated.readBytes())

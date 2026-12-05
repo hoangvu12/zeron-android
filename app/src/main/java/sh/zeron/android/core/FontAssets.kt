@@ -3,7 +3,7 @@ package sh.zeron.android.core
 /**
  * The 12 bundled font faces, derived from [Face] (the same subset #609's
  * `Fonts.kt` maps to `FaceRole`s, byte-identical in
- * `crates/ui/assets/fonts/` and the iOS bundle): Rust measures the exact
+ * `assets/fonts/` and the iOS bundle): Rust measures the exact
  * bytes Kotlin paints with. Zeron's repo carries 16 faces; the other four
  * (GeistMono Bold/MediumItalic/SemiBoldItalic/BoldItalic) are not shipped.
  *

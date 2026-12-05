@@ -5,9 +5,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import uniffi.zeron_core.ClientEvent
 
-/** What a registered controller asks for: one coalesced refresh. */
+/** What a registered controller asks for: one coalesced refresh, and the workspace's changes on their own. */
 fun interface SessionEventListener {
     fun requestRefresh()
+
+    fun workspaceChanged() {}
 }
 
 /**
@@ -74,7 +76,10 @@ class SessionEventHub(private val post: (Runnable) -> Unit = MainPoster) {
         when (event) {
             is ClientEvent.SessionChanged -> refreshChat(event.chatId)
             is ClientEvent.ComposerChanged -> refreshChat(event.chatId)
-            is ClientEvent.WorkspaceChanged -> all.forEach { it.requestRefresh() }
+            is ClientEvent.WorkspaceChanged -> all.forEach {
+                it.requestRefresh()
+                it.workspaceChanged()
+            }
             is ClientEvent.ConnectivityChanged -> all.forEach { it.requestRefresh() }
             else -> Unit // AuthRefreshed, AuthExpired — no chrome impact
         }

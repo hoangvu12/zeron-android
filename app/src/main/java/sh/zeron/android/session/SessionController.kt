@@ -117,6 +117,7 @@ class SessionController private constructor(
     private val job: CompletableJob = SupervisorJob()
     private val scope = CoroutineScope(job + io)
     private val trigger = Channel<Unit>(Channel.CONFLATED)
+    private val workspaceTrigger = Channel<Unit>(Channel.CONFLATED)
     private val _chrome = MutableStateFlow(SessionChrome())
 
     /** The current chrome; equal writes are skipped (equality drives recomposition). */
@@ -310,6 +311,7 @@ class SessionController private constructor(
         unregister?.invoke()
         unregister = null
         trigger.close()
+        workspaceTrigger.close()
         val closeJob = scope.launch {
             try {
                 core.setViewAttached(false)
@@ -338,10 +340,19 @@ class SessionController private constructor(
         unregister?.invoke()
         unregister = null
         trigger.close()
+        workspaceTrigger.close()
         job.cancel()
     }
 
     // ── refresh ──────────────────────────────────────────────────────
+
+    private fun transcriptWorkspaceChanged() {
+        try {
+            attachedView.get()?.workspaceChanged()
+        } catch (t: Throwable) {
+            logFailure("transcript workspaceChanged failed", t)
+        }
+    }
 
     /**
      * Runs on the factory thread once (inside [create]), then only on
@@ -438,10 +449,24 @@ class SessionController private constructor(
             check(!isMainThread()) { "SessionController.create on main" }
             val controller = SessionController(core, hub, fillers, io, onSeen)
             controller.fillers.forEach { it.bind(controller::invalidate) }
-            controller.unregister = hub.register(core.chatId) { controller.trigger.trySend(Unit) }
+            controller.unregister = hub.register(
+                core.chatId,
+                object : SessionEventListener {
+                    override fun requestRefresh() {
+                        controller.trigger.trySend(Unit)
+                    }
+
+                    override fun workspaceChanged() {
+                        controller.workspaceTrigger.trySend(Unit)
+                    }
+                },
+            )
             controller.refreshNow()
             controller.scope.launch {
                 for (token in controller.trigger) controller.refreshNow()
+            }
+            controller.scope.launch {
+                for (token in controller.workspaceTrigger) controller.transcriptWorkspaceChanged()
             }
             return controller
         }

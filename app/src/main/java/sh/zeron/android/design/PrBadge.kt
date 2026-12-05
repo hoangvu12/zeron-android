@@ -206,7 +206,7 @@ fun PrBadge(number: ULong, state: PrState, modifier: Modifier = Modifier, size: 
 private val prIconPaths = HashMap<Float, Path>()
 
 /**
- * `pull-request.svg` from the desktop (`crates/ui/assets/icons/`) on its
+ * `pull-request.svg` from the desktop (`assets/icons/`) on its
  * 24 grid, as **one** [Path] with all subpaths — `PRIcon.image(side:)`
  * (`StatusGlyph.swift:226-257`) strokes exactly one path so translucent
  * ink (tone @ 0.85) never double-composites where the trunk's round caps
