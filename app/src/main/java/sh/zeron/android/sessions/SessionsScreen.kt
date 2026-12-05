@@ -3,6 +3,7 @@ package sh.zeron.android.sessions
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,6 +111,7 @@ fun SessionsScreen(
     pinnedAccessory: (@Composable () -> Unit)? = null,
     pinnedAccessoryHeight: Dp = 0.dp,
     filters: Boolean = pinnedAccessory != null,
+    navLeading: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val app = LocalContext.current.applicationContext as ZeronApplication
     val actions = rememberSessionsActions(LocalNavStack.current)
@@ -168,6 +170,7 @@ fun SessionsScreen(
         topInset = topInset,
         pinnedAccessory = pinnedAccessory,
         pinnedAccessoryHeight = pinnedAccessoryHeight,
+        navLeading = navLeading,
     )
 }
 
@@ -207,6 +210,7 @@ internal fun SessionsScreenContent(
     topInset: Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
     pinnedAccessory: (@Composable () -> Unit)? = null,
     pinnedAccessoryHeight: Dp = 0.dp,
+    navLeading: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val travel = remember { ScrollTravel() }
@@ -287,6 +291,7 @@ internal fun SessionsScreenContent(
         topInset = topInset,
         contentPadding = PaddingValues(bottom = bottomPadding),
         modifier = modifier.testTag("tab-root-sessions"),
+        leading = navLeading,
         trailing = { if (showsNavOptions) SessionsOptionsButton(actions) },
         pinnedAccessory = pinnedAccessory,
         pinnedAccessoryHeight = pinnedAccessoryHeight,

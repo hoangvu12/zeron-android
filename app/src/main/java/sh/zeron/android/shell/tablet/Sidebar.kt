@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.Dp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import sh.zeron.android.design.LocalBottomChrome
+import sh.zeron.android.design.ZeronIcons
+import sh.zeron.android.design.glass.GlassCircleButton
 import sh.zeron.android.design.glass.LocalHazeState
 import sh.zeron.android.sessions.LocalSessionListOpener
 import sh.zeron.android.sessions.SessionListOpener
@@ -83,6 +85,7 @@ import sh.zeron.android.shell.ShellRouteContent
  *   because Robolectric reports no insets.
  * @param toolbar 107's `SidebarToolbar` overlay — the bottom toolbar's
  *   `[gear ⋯] · +` row; the placeholder is gone since 107 landed.
+ * @param onHide the header's Hide Sidebar (iOS #1509); `null` draws none.
  */
 @Composable
 fun Sidebar(
@@ -93,6 +96,7 @@ fun Sidebar(
     router: AppRouter = LocalAppRouter.current,
     topInset: Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
     toolbar: @Composable BoxScope.(stack: NavStack) -> Unit = {},
+    onHide: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -127,7 +131,7 @@ fun Sidebar(
                     modifier = Modifier.fillMaxSize(),
                 ) { entry ->
                     when (entry.route) {
-                        SidebarRootRoute -> SidebarRoot(state, currentChatId, topInset)
+                        SidebarRootRoute -> SidebarRoot(state, currentChatId, topInset, onHide)
                         // 45's folder pages — nothing else is ever pushed here.
                         else -> ShellRouteContent(entry.route)
                     }
@@ -160,7 +164,7 @@ fun Sidebar(
  * the filter.
  */
 @Composable
-private fun SidebarRoot(state: SidebarState, currentChatId: String?, topInset: Dp) {
+private fun SidebarRoot(state: SidebarState, currentChatId: String?, topInset: Dp, onHide: (() -> Unit)?) {
     val focus = LocalFocusManager.current
     SessionsScreen(
         showsNavOptions = false,
@@ -170,6 +174,16 @@ private fun SidebarRoot(state: SidebarState, currentChatId: String?, topInset: D
         topInset = topInset,
         pinnedAccessory = { SidebarSearchField(state, Modifier.fillMaxSize()) },
         pinnedAccessoryHeight = SidebarSearchMetrics.BandHeight,
+        navLeading = onHide?.let { hide ->
+            {
+                GlassCircleButton(
+                    icon = ZeronIcons.SidebarLeft,
+                    contentDescription = "Hide Sidebar",
+                    onClick = hide,
+                    modifier = Modifier.testTag("sidebar-hide"),
+                )
+            }
+        },
     )
     // A folder pushed over the root drops the field's focus (UIKit resigns
     // the field when its controller leaves the screen).

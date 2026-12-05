@@ -62,6 +62,7 @@ import sh.zeron.android.design.glass.ScrollEdgeEffectDefaults
 import sh.zeron.android.design.glass.contentUnderTopEdge
 import sh.zeron.android.design.uiStyle
 import sh.zeron.android.shell.LocalNavStack
+import sh.zeron.android.shell.tablet.ShowSidebarButtons
 
 /**
  * The session header's tunables (android-ui-parity #52): UIKit's
@@ -145,7 +146,8 @@ object SessionHeaderDefaults {
  *   through to the transcript.
  * - `showBack = false` (the tablet detail column's root,
  *   `ios:Shell/SplitRootController.swift:44`) composes no back circle; the
- *   title stays centred on the full width.
+ *   title stays centred on the full width. With the sidebar hidden there
+ *   it carries Show Sidebar and New Session ([ShowSidebarButtons], #1509).
  *
  * **Haze wiring (ticket 07, provided by the screen scaffold 75):** the
  * screen wraps itself in `ProvideHazeState`; the transcript host (65) is
@@ -283,6 +285,13 @@ fun SessionHeader(
                             weight = SymbolWeight.Semibold,
                         )
                     }
+                } else {
+                    ShowSidebarButtons(
+                        newSession = true,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = SessionHeaderDefaults.SideMargin + cutoutStart),
+                    )
                 }
                 if (showMore) Box(
                     Modifier

@@ -27,6 +27,7 @@ import sh.zeron.android.design.FontGateHost
 import sh.zeron.android.design.ProvideFeedback
 import sh.zeron.android.design.ZeronTheme
 import sh.zeron.android.sessions.LocalRowActions
+import sh.zeron.android.shell.tablet.LocalShowSidebar
 import sh.zeron.android.shell.tablet.Sidebar
 import sh.zeron.android.voice.LocalVoiceController
 import sh.zeron.android.voice.LocalVoiceStage
@@ -238,6 +239,7 @@ private fun AppRootContent(
                     // #45 (iOS `followInspector`): another session came up —
                     // the open panel follows it.
                     val inspectorPresenter = remember(s) { InspectorPresenter(s.inspector, s.tablet) }
+                    val showSidebar: () -> Unit = remember(s) { { s.tablet.sidebarVisible = true } }
                     LaunchedEffect(s) {
                         snapshotFlow { s.tablet.currentChatId }.collect { id -> id?.let { s.inspector.follow(it) } }
                     }
@@ -254,6 +256,7 @@ private fun AppRootContent(
                                 currentChatId = s.tablet.currentChatId,
                                 shown = shown,
                                 toolbar = { stack -> SidebarToolbar(stack) },
+                                onHide = { s.tablet.sidebarVisible = false },
                             )
                         },
                         // 106: the pane renders the router's persistent detail
@@ -263,7 +266,10 @@ private fun AppRootContent(
                         detail = { _ ->
                             // #45: sessions beside the sidebar present their
                             // companions in the inspector column.
-                            CompositionLocalProvider(LocalCompanionsPresenter provides inspectorPresenter) {
+                            CompositionLocalProvider(
+                                LocalCompanionsPresenter provides inspectorPresenter,
+                                LocalShowSidebar provides showSidebar.takeIf { !s.tablet.sidebarVisible },
+                            ) {
                                 TabletDetailHost(s.tabletRouter.detailStack)
                             }
                         },

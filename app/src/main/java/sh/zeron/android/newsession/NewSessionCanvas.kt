@@ -65,6 +65,8 @@ import sh.zeron.android.design.sheet.GlassSheetDefaults
 import sh.zeron.android.design.sheet.SheetHeaderRow
 import sh.zeron.android.design.sheet.SheetLeading
 import sh.zeron.android.design.uiStyle
+import sh.zeron.android.session.SessionHeaderDefaults
+import sh.zeron.android.shell.tablet.ShowSidebarButtons
 
 /**
  * Insets after ancestor consumption, dp floats (android-ui-parity #93).
@@ -417,6 +419,12 @@ internal fun NewSessionNavBar(embedded: Boolean, onClose: () -> Unit, insets: Ca
             style = uiStyle(Face.SansSemibold, typeScale.fixed(17f), palette.text),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        ShowSidebarButtons(
+            newSession = false,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = SessionHeaderDefaults.SideMargin),
         )
     }
 }

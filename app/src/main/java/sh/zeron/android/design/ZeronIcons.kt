@@ -198,6 +198,9 @@ object ZeronIcons {
     /** SF `square.and.pencil` — the iPhone bottom bar's New session. */
     val SquareAndPencil = ZeronIcon.Vector(R.drawable.zi_pen_new_square)
 
+    /** SF `sidebar.left` — the split's Hide / Show Sidebar. */
+    val SidebarLeft = ZeronIcon.Vector(R.drawable.zi_sidebar_left)
+
     /** SF `trash` — row menus, Settings wallpaper. */
     val Trash = ZeronIcon.Vector(R.drawable.zi_trash_bin_minimalistic)
 
@@ -522,6 +525,7 @@ object ZeronIcons {
         ),
         RegistryEntry("Pencil", listOf("pencil"), Pencil),
         RegistryEntry("SquareAndPencil", listOf("square.and.pencil"), SquareAndPencil),
+        RegistryEntry("SidebarLeft", listOf("sidebar.left"), SidebarLeft),
         RegistryEntry("Trash", listOf("trash"), Trash),
         RegistryEntry("Doc", listOf("doc"), Doc),
         RegistryEntry("DocText", listOf("doc.text"), DocText),

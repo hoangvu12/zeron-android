@@ -287,6 +287,7 @@ class ZeronIconsTest {
             ZeronIcons.FolderBadgeGearshape to R.drawable.zi_folder_badge_gear,
             ZeronIcons.Pencil to R.drawable.zi_pen,
             ZeronIcons.SquareAndPencil to R.drawable.zi_pen_new_square, // #22
+            ZeronIcons.SidebarLeft to R.drawable.zi_sidebar_left,
             ZeronIcons.Trash to R.drawable.zi_trash_bin_minimalistic,
             ZeronIcons.Doc to R.drawable.zi_document,
             ZeronIcons.DocText to R.drawable.zi_document,
