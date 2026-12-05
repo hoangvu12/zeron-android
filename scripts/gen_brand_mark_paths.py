@@ -5,7 +5,7 @@ icons = root / "assets/icons"
 def ds(name):
     return re.findall(r'\sd="([^"]*)"', (icons / f"{name}-mark.svg").read_text(encoding="utf-8"))
 head = ("// GENERATED from assets/icons/<name>-mark.svg by\n"
-        "// apps/android/scripts/gen_brand_mark_paths.py. Do not hand-edit:\n"
+        "// scripts/gen_brand_mark_paths.py. Do not hand-edit:\n"
         "// BrandMarkSvgParityTest fails if this drifts from the desktop assets.\n"
         "package sh.zeron.android.design\n\n")
 body = head
