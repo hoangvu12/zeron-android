@@ -5,7 +5,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import uniffi.zeron_core.ClientEvent
 
-/** What a registered controller asks for: one coalesced refresh, and the workspace's changes on their own. */
 fun interface SessionEventListener {
     fun requestRefresh()
 
@@ -28,8 +27,9 @@ fun interface SessionEventListener {
  * never a bare `onEvent(…)` self-call.
  *
  * Controllers never pull in here: [dispatchOnMain] only calls
- * [SessionEventListener.requestRefresh], which is a conflated
- * `Channel.trySend` on the controller's side (upstream bug #609:
+ * [SessionEventListener.requestRefresh] and
+ * [SessionEventListener.workspaceChanged], conflated `Channel.trySend`s
+ * on the controller's side (upstream bug #609:
  * synchronous FFI on main froze the UI).
  *
  * Routing (`ClientEvent`, android-app#06/#07):

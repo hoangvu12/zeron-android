@@ -6,18 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/**
- * The path data in [BrandMark] must stay byte-identical to the desktop's
- * SVG assets (`assets/icons/<name>-mark.svg`), so the marks match
- * the desktop/iOS glyphs exactly. If this fails after a desktop icon change,
- * re-run `apps/android/scripts/gen_brand_mark_paths.py`.
- */
 class BrandMarkSvgParityTest {
 
     private val dRegex = Regex("""\sd="([^"]*)"""")
     private val viewBoxRegex = Regex("""viewBox="([^"]*)"""")
 
-    /** Walks up from the module directory to the repo root (assets/icons). */
     private fun iconsDir(): File {
         var dir: File? = File("").absoluteFile
         while (dir != null) {
@@ -54,7 +47,7 @@ class BrandMarkSvgParityTest {
                 // iOS's single-path renderer skips (BrandMarks.swift:53-55).
                 else -> ds.first()
             }
-            assertEquals("${mark.svgName} path data drifted from the SVG asset", expected, mark.pathData)
+            assertEquals("${mark.svgName} path data drifted from the SVG asset: re-run scripts/gen_brand_mark_paths.py", expected, mark.pathData)
         }
     }
 

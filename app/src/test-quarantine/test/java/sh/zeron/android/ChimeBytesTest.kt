@@ -7,13 +7,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * The packaged chimes (android-app#28): the three raw resources the
- * syncChimes Gradle task stages are byte-identical to the desktop chimes
- * under assets/sounds (done, request, attention) — the channels
- * play exactly the bytes the desktop plays. Plain JVM over the zeron.*
- * system properties the build sets (the GeneratedAssetsTest pattern).
- */
 class ChimeBytesTest {
 
     private val repoRoot = File(System.getProperty("zeron.repoRoot"))

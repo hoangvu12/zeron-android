@@ -37,7 +37,6 @@ import kotlin.math.min
  * orange and Muse its blue; every other mark takes the caller's tint.
  */
 enum class BrandMark(
-    /** `assets/icons/<svgName>-mark.svg` (tests use it). */
     val svgName: String,
     val viewBoxWidth: Float,
     val viewBoxHeight: Float,
