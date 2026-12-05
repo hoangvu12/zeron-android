@@ -26,7 +26,7 @@ tablet/foldable layouts, notifications.
 - Patching Zeron's Rust core or edge. The core is consumed as-is from the
   submodule. If a gap truly needs a core/edge change it becomes an upstream PR
   ticket, never a fork-only patch. The exceptions are D15's Auto access wire
-  form and D17's nightly reads (`core-patches/`).
+  form and D17's nightly parity (`core-patches/`).
 - iOS-only surfaces: Live Activity / Dynamic Island (→ an ongoing call
   notification), iPhone Duo-specific code (→ Android foldable handling), the
   iOS debug transcript lab.

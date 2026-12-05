@@ -741,7 +741,7 @@ class QueueEditControllerTest {
     @Test
     fun theHostShowsTheCantEditAlertVerbatim() = runTest {
         val alerts = RecordingAlerts()
-        val banner = StatusBanner(retryDelivery = {})
+        val banner = StatusBanner(retryDelivery = {}, discardSend = {})
         val controller = ComposerController(this, NoFeedback)
         val host = ComposerEditHost(
             composer = controller,
@@ -765,7 +765,7 @@ class QueueEditControllerTest {
     @Test
     fun theHostsFailureSlotIs73sStickySendFailure() = runTest {
         val alerts = RecordingAlerts()
-        val banner = StatusBanner(retryDelivery = {})
+        val banner = StatusBanner(retryDelivery = {}, discardSend = {})
         val controller = ComposerController(this, NoFeedback)
         val host = ComposerEditHost(
             composer = controller,

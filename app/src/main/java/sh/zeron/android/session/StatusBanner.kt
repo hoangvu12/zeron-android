@@ -146,7 +146,7 @@ class StatusBanner(
     /** The chat's `retryDelivery` (runs on [io], never main — upstream #609's trap). */
     private val retryDelivery: suspend () -> Unit,
     /** The chat's `discardSend(messageId)` for a failed send (on [io] too). */
-    private val discardSend: suspend (messageId: String) -> Unit = {},
+    private val discardSend: suspend (messageId: String) -> Unit,
     io: CoroutineDispatcher = Dispatchers.IO,
     /** #53: what a Cloud chat's "Not delivered" reads instead (iOS `cloudBanner`). */
     private val cloud: CloudBannerSource? = null,

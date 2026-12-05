@@ -160,6 +160,8 @@ data class SessionChrome(
         val thumbnailRef: String? = null,
         /** Steer marked it for the running turn's next tool boundary. */
         val steering: Boolean = false,
+        /** Its send button would mark it for Steer (a turn runs that takes it). */
+        val steers: Boolean = false,
     )
 }
 

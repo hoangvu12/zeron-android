@@ -276,7 +276,7 @@ private fun QueueRow(
         Spacer(Modifier.width(QueuePanelTokens.LabelEndGap))
         QueueIconButton(
             width = QueuePanelTokens.SendWidth,
-            cd = if (item.steering) "Steering. Tap to send it at the turn's end instead" else "Send",
+            cd = queueSendLabel(item),
             tag = "queue-send-$index",
             onClick = { onAction(item.id, QueueAction.SendNow) },
         ) {

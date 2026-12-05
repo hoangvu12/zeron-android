@@ -21,4 +21,11 @@ class QueueRowTextTest {
         assertEquals("Being read · check the docs", queueRowText(row(gate = "Being read", steering = true)))
         assertEquals("check the docs", queueRowText(row()))
     }
+
+    @Test
+    fun theSendButtonSaysSteerWhereATapMarksTheRow() {
+        assertEquals("Send", queueSendLabel(row()))
+        assertEquals("Steer: the agent reads it after the running tool", queueSendLabel(row().copy(steers = true)))
+        assertEquals("Steering. Tap to send it at the turn's end instead", queueSendLabel(row(steering = true).copy(steers = true)))
+    }
 }

@@ -525,7 +525,7 @@ class SessionComposerBindingTest {
         core.engineResult = engineView()
         core.composerResult = composerState(chatId = "chat-a")
         core.sessionRowResult = sessionRow(harness = "codex-cli", harnessLabel = "Codex", reasoning = "high")
-        val banner = StatusBanner(retryDelivery = {}, io = StandardTestDispatcher(testScheduler))
+        val banner = StatusBanner(retryDelivery = {}, discardSend = {}, io = StandardTestDispatcher(testScheduler))
         val controller = SessionController.create(
             core = core,
             hub = SessionEventHub(post = { it.run() }),

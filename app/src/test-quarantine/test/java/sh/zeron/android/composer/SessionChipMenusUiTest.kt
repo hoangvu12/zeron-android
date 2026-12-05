@@ -271,7 +271,7 @@ class SessionChipMenusUiTest {
         // while its write is still suspended.
         core.hub = hub
         val menus = SessionChipMenus(core, io = Dispatchers.Default)
-        val banner = StatusBanner(retryDelivery = {})
+        val banner = StatusBanner(retryDelivery = {}, discardSend = {})
         menus.onSettingResult = { t ->
             if (t == null) banner.noteSettingSucceeded() else banner.noteSettingFailed(t)
         }

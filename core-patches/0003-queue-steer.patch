@@ -100,7 +100,7 @@ index 0e89af1b..70bd6ea6 100644
              installed: true,
              enabled: Some(true),
 diff --git a/crates/client/src/session/mod.rs b/crates/client/src/session/mod.rs
-index 2ab095af..9013db9a 100644
+index 2ab095af..dfa919fa 100644
 --- a/crates/client/src/session/mod.rs
 +++ b/crates/client/src/session/mod.rs
 @@ -68,6 +68,7 @@ pub enum BusyPolicy {
@@ -111,7 +111,20 @@ index 2ab095af..9013db9a 100644
      Remove,
  }
  
-@@ -882,6 +883,7 @@ fn queue_item(item: &QueuedMessage, device_id: &str, pending: &HashSet<String>)
+@@ -875,6 +876,12 @@ fn oldest_state(pending: &[PendingSend]) -> Option<SendState> {
+     })
+ }
+ 
++/// A queued row's settings run differently from the chat's: another
++/// provider, model, effort or model option, which only a new turn takes.
++fn runs_otherwise(chat: &zeron_proto::ChatConfig, row: &zeron_proto::ChatConfig) -> bool {
++    (&chat.harness, &chat.model, &chat.reasoning, &chat.model_options) != (&row.harness, &row.model, &row.reasoning, &row.model_options)
++}
++
+ fn queue_item(item: &QueuedMessage, device_id: &str, pending: &HashSet<String>) -> QueueItem {
+     QueueItem {
+         id: item.id.clone(),
+@@ -882,6 +889,7 @@ fn queue_item(item: &QueuedMessage, device_id: &str, pending: &HashSet<String>)
          visible_text: attachments::queue_visible_text(&item.text, &item.attachments),
          attachments: item.attachments.clone(),
          hold_for_turn_end: item.hold_for_turn_end,
@@ -119,7 +132,7 @@ index 2ab095af..9013db9a 100644
          issued_by: item.issued_by.clone(),
          from_this_device: item.issued_by == device_id,
          issued_at_ms: item.issued_at,
-@@ -901,6 +903,7 @@ fn queue_item(item: &QueuedMessage, device_id: &str, pending: &HashSet<String>)
+@@ -901,6 +909,7 @@ fn queue_item(item: &QueuedMessage, device_id: &str, pending: &HashSet<String>)
              } => QueueGate::ReviewRequired {
                  owner_device_id: owner_device_id.clone(),
              },
@@ -127,7 +140,7 @@ index 2ab095af..9013db9a 100644
          }),
          action_pending: pending.contains(&item.id),
      }
-@@ -1883,16 +1886,19 @@ impl SessionHandle {
+@@ -1883,16 +1892,19 @@ impl SessionHandle {
          let method = match action {
              QueueAction::SendNow => zeron_rpc::methods::SEND_QUEUED_MESSAGE_NOW,
              QueueAction::Steer => zeron_rpc::methods::STEER_QUEUED_MESSAGE_NOW,
@@ -155,14 +168,14 @@ index 2ab095af..9013db9a 100644
          let outcome = match result {
              Ok(value) if value.get(key).and_then(|v| v.as_bool()) == Some(true) => {
                  if !send_now {
-@@ -1939,15 +1945,24 @@ impl SessionHandle {
+@@ -1939,15 +1951,26 @@ impl SessionHandle {
      }
  
      /// A row's primary action, as the desktop resolves it: text never
 -    /// interrupts the turn (steer / send next); only attachments, which need
 -    /// a fresh request, send now.
 +    /// interrupts the turn; only attachments, which need a fresh request,
-+    /// send now. While a turn runs on a harness that takes rows at a tool
++    /// and a row for another provider, model or effort send now. While a turn runs on a harness that takes rows at a tool
 +    /// boundary, it marks the row for the next one (Steer), or unmarks a
 +    /// marked row back to the turn's end; otherwise it steers or sends next.
      pub async fn deliver_queued_now(&self, id: &str) -> Result<bool> {
@@ -171,13 +184,16 @@ index 2ab095af..9013db9a 100644
              .queue
              .iter()
 -            .any(|q| q.id == id && !q.attachments.is_empty());
+-        if has_attachments {
 +            .find(|q| q.id == id)
-+            .map(|q| (!q.attachments.is_empty(), q.steer_at_tool_boundary));
-+        let Some((has_attachments, marked)) = row else {
++            .map(|q| (!q.attachments.is_empty(), q.steer_at_tool_boundary, q.config.clone()));
++        let Some((has_attachments, marked, row_config)) = row else {
 +            return Ok(false);
 +        };
 +        let composer = self.composer();
-         if has_attachments {
++        let chat_config = self.core.client()?.workspace.chat(&self.core.chat_id).and_then(|chat| chat.config);
++        let reconfigures = row_config.is_some_and(|row| chat_config.is_none_or(|chat| runs_otherwise(&chat, &row)));
++        if has_attachments || reconfigures {
              self.send_queued_now(id).await
 +        } else if composer.host.capabilities.steers_at_tool_boundary && composer.live.turn_running {
 +            self.queue_action(id, QueueAction::MarkSteer(!marked)).await

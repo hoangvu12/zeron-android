@@ -92,7 +92,7 @@ fun QueueEditGallerySection() {
             ),
         )
     }
-    val banner = remember { StatusBanner(retryDelivery = {}) }
+    val banner = remember { StatusBanner(retryDelivery = {}, discardSend = {}) }
     val composer = remember(scope) {
         ComposerController(scope, NoFeedback).apply {
             text = "my draft" // the user's own draft, stashed by the first edit

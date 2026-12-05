@@ -158,6 +158,7 @@ class StatusBannerTest {
         var invalidations = 0
         val banner = StatusBanner(
             retryDelivery = { retries++ },
+            discardSend = {},
             io = StandardTestDispatcher(testScheduler),
             logW = { _, _ -> },
         )
@@ -190,6 +191,7 @@ class StatusBannerTest {
         val logged = mutableListOf<String>()
         val banner = StatusBanner(
             retryDelivery = { throw IllegalStateException("nope") },
+            discardSend = {},
             io = StandardTestDispatcher(testScheduler),
             logW = { message, _ -> logged += message },
         )
@@ -201,7 +203,7 @@ class StatusBannerTest {
     @Test
     fun anEditingTapCancelsTheEdit() {
         var cancelled = false
-        val banner = StatusBanner(retryDelivery = {}, logW = { _, _ -> })
+        val banner = StatusBanner(retryDelivery = {}, discardSend = {}, logW = { _, _ -> })
         banner.onEditingTap = { cancelled = true }
         banner.onTap(SessionChrome.Banner.Editing)
         assertTrue(cancelled)
@@ -210,7 +212,7 @@ class StatusBannerTest {
     @Test
     fun theSendFailureIsStickyUntilTheNextSend() {
         var invalidations = 0
-        val banner = StatusBanner(retryDelivery = {}, logW = { _, _ -> })
+        val banner = StatusBanner(retryDelivery = {}, discardSend = {}, logW = { _, _ -> })
         banner.bind { invalidations++ }
         banner.noteSendFailed(RuntimeException("boom"))
         banner.noteSendFailed(RuntimeException("boom"))

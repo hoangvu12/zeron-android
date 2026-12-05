@@ -53,6 +53,13 @@ fun queueGateLabel(gate: QueueGate?, actionPending: Boolean): String? = when (ga
 fun queueRowText(item: SessionChrome.QueuedItem): String =
     (item.gate ?: "Steering".takeIf { item.steering })?.let { "$it · ${item.text}" } ?: item.text
 
+/** The queue row's send button, as TalkBack reads it. */
+fun queueSendLabel(item: SessionChrome.QueuedItem): String = when {
+    item.steering -> "Steering. Tap to send it at the turn's end instead"
+    item.steers -> "Steer: the agent reads it after the running tool"
+    else -> "Send"
+}
+
 /** QuestionPanel.swift:257-259 — `"+<count − 3> more queued"`, null when count ≤ 3. */
 fun queueFooterText(count: Int): String? = if (count > 3) "+${count - 3} more queued" else null
 
@@ -133,6 +140,8 @@ class QueueChromeFiller : ChromeFiller {
                     gate = queueGateLabel(q.gate, q.actionPending),
                     thumbnailRef = null,
                     steering = q.steerAtToolBoundary,
+                    steers = input.composer.host.capabilities.steersAtToolBoundary &&
+                        input.composer.live.turnRunning && q.attachments.isEmpty(),
                 )
             },
         )
