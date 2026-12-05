@@ -172,6 +172,7 @@ fun chipMenuComposerState(
             queueEditLease = true,
             queuedAttachments = true,
             midTurnSteering = null,
+            steersAtToolBoundary = false,
             providerSwitch = providerSwitch,
         ),
     ),

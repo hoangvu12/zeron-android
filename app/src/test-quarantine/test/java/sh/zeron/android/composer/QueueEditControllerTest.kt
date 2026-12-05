@@ -917,6 +917,7 @@ class QueueEditControllerTest {
                 visibleText = "one",
                 attachments = emptyList(),
                 holdForTurnEnd = false,
+                steerAtToolBoundary = false,
                 issuedBy = "phone",
                 fromThisDevice = true,
                 issuedAtMs = 0L,

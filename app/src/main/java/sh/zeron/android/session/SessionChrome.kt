@@ -158,6 +158,8 @@ data class SessionChrome(
         val text: String,
         val gate: String?,
         val thumbnailRef: String? = null,
+        /** Steer marked it for the running turn's next tool boundary. */
+        val steering: Boolean = false,
     )
 }
 

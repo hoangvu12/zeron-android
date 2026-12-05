@@ -88,7 +88,8 @@ class TranscriptActions(
     /**
      * A row's button was tapped (wave-9 #14, upstream #967's
      * `rowView(_:perform:)`): [action] names what — `sign-in` on an error
-     * card. Unknown actions are the screen's to ignore.
+     * card, `retry-send` / `discard-send` under a failed send (its message
+     * id the [payload]). Unknown actions are the screen's to ignore.
      */
-    val perform: (action: String) -> Unit = { _ -> },
+    val perform: (action: String, payload: String?) -> Unit = { _, _ -> },
 )

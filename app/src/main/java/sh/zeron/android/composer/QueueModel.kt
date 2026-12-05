@@ -32,6 +32,7 @@ enum class QueueAction { SendNow, Edit, MoveUp, MoveDown, Remove }
  * - an `Editing` lease held by **this** device → `Editing`;
  * - an `Editing` lease held by another device → `Being edited`;
  * - `ReviewRequired` → `Needs review`;
+ * - `Delivering` (the running turn's agent is taking it) → `Being read`;
  * - no gate + `actionPending` → `Updating`; no gate, not pending → null.
  *
  * A gated row that is also pending keeps its gate label (the `nil` arm
@@ -40,15 +41,17 @@ enum class QueueAction { SendNow, Edit, MoveUp, MoveDown, Remove }
 fun queueGateLabel(gate: QueueGate?, actionPending: Boolean): String? = when (gate) {
     is QueueGate.Editing -> if (gate.mine) "Editing" else "Being edited"
     is QueueGate.ReviewRequired -> "Needs review"
+    QueueGate.Delivering -> "Being read"
     null -> if (actionPending) "Updating" else null
 }
 
 /**
  * QuestionPanel.swift:279: `"<gate> · <text>"` — U+00B7 with one space on
- * each side — or just the text when there is no gate.
+ * each side — else `"Steering · <text>"` for a row Steer marked, else just
+ * the text.
  */
 fun queueRowText(item: SessionChrome.QueuedItem): String =
-    item.gate?.let { "$it · ${item.text}" } ?: item.text
+    (item.gate ?: "Steering".takeIf { item.steering })?.let { "$it · ${item.text}" } ?: item.text
 
 /** QuestionPanel.swift:257-259 — `"+<count − 3> more queued"`, null when count ≤ 3. */
 fun queueFooterText(count: Int): String? = if (count > 3) "+${count - 3} more queued" else null
@@ -129,6 +132,7 @@ class QueueChromeFiller : ChromeFiller {
                     text = q.visibleText,
                     gate = queueGateLabel(q.gate, q.actionPending),
                     thumbnailRef = null,
+                    steering = q.steerAtToolBoundary,
                 )
             },
         )

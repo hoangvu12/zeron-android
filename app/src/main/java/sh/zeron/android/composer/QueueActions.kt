@@ -17,10 +17,11 @@ import uniffi.zeron_core.SessionHandle
  */
 interface QueuePort {
     /**
-     * A row's primary action (PR #592): text rows steer into the live
-     * turn (never interrupt); attachment rows send now (interrupting).
-     * The routing lives in the core — Kotlin never picks between steer
-     * and send.
+     * A row's primary action (PR #592): text rows never interrupt (Steer
+     * marks or unmarks a row for the running turn's next tool boundary
+     * where the agent takes it there, else they steer or send next);
+     * attachment rows send now (interrupting). The routing lives in the
+     * core — Kotlin never picks between steer and send.
      */
     suspend fun deliverQueuedNow(id: String): Boolean
 

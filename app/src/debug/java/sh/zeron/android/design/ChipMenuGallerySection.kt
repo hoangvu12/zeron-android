@@ -338,6 +338,7 @@ private fun galleryComposerState(): ComposerState = ComposerState(
             queueEditLease = true,
             queuedAttachments = true,
             midTurnSteering = null,
+            steersAtToolBoundary = false,
             providerSwitch = false,
         ),
     ),

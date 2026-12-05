@@ -276,13 +276,13 @@ private fun QueueRow(
         Spacer(Modifier.width(QueuePanelTokens.LabelEndGap))
         QueueIconButton(
             width = QueuePanelTokens.SendWidth,
-            cd = "Send",
+            cd = if (item.steering) "Steering. Tap to send it at the turn's end instead" else "Send",
             tag = "queue-send-$index",
             onClick = { onAction(item.id, QueueAction.SendNow) },
         ) {
             Icon(
                 ZeronIcons.ArrowUpCircleFill,
-                tint = palette.text,
+                tint = if (item.steering) palette.accent else palette.text,
                 sizePt = 20f,
                 weight = SymbolWeight.Regular,
             )

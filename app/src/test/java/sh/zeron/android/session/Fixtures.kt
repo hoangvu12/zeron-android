@@ -55,6 +55,7 @@ internal fun composerState(
             queueEditLease = true,
             queuedAttachments = true,
             midTurnSteering = midTurnSteering,
+            steersAtToolBoundary = false,
             providerSwitch = false,
         ),
     ),

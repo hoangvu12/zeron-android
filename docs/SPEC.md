@@ -25,8 +25,8 @@ tablet/foldable layouts, notifications.
 
 - Patching Zeron's Rust core or edge. The core is consumed as-is from the
   submodule. If a gap truly needs a core/edge change it becomes an upstream PR
-  ticket, never a fork-only patch. The one exception is D15's Auto access wire
-  form (`core-patches/`).
+  ticket, never a fork-only patch. The exceptions are D15's Auto access wire
+  form and D17's nightly reads (`core-patches/`).
 - iOS-only surfaces: Live Activity / Dynamic Island (→ an ongoing call
   notification), iPhone Duo-specific code (→ Android foldable handling), the
   iOS debug transcript lab.
@@ -52,7 +52,7 @@ tablet/foldable layouts, notifications.
    window size classes and folding features. Components follow the
    Radix/shadcn model: our look on headless, accessible primitives (Compose
    Foundation, Compose Unstyled), each meeting an accessibility contract (D7).
-4. **No core patches.** Adapt in Kotlin. (Exception: D15.)
+4. **No core patches.** Adapt in Kotlin. (Exceptions: D15, D17.)
 5. **Nothing builds locally.** All compilation and tests
    run on GitHub Actions; the owner's machine needs only git + gh.
 6. **Small, reviewable PRs**, one ticket each, with CI green. The owner tests
@@ -149,6 +149,7 @@ docs/port/      the five iOS → Android gap audits (row IDs referenced by ticke
 | D14 | Visual shaders/3D need Vulkan; devices without it get the core's software fallback / error state | decided (owner) |
 | D15 | The phone core reads and writes Auto access the way the v3 nightly's engines put it on the wire (`access: "supervised"` plus `autoAccess: true`): the `crates/proto` part of the nightly's `patches/0020-auto-mode-old-peers.patch` rides on the pinned tag as `core-patches/0001-auto-access-wire.patch`, so a model or reasoning change from the phone keeps an Auto chat Auto. It replaces the nightly agent-message parsing patch, which the nightly turned off for upstream's background delegation (#1597) | decided (core-bump brief, 2026-12-05) |
 | D16 | 30 s into the background the core closes its sockets (`onBackgroundIdle`, upstream Android), except during a live voice call or the delivery hold. The run-watch service gets no exception: its notification stops updating until the app is opened | decided (owner) |
+| D17 | The phone core reads what the v3 nightly's engines write that upstream v0.3.23 can't: compaction dividers (`core-patches/0002-compaction-divider.patch`, the doc part of nightly `0030-compact-idle-chats`), a queued row's Steer mark and `Delivering` gate (`0003-queue-steer.patch`, the doc/rpc part of `0050-mid-turn-messages-after-tools`). `0004-lost-sends-failed.patch` is the phone's side of the desktop-only `0031`/`0052`: a queued row that leaves without reaching the transcript shows failed, with Retry and Discard. Engine sides and the idle-compact setting stay out | decided (nightly-parity brief, 2026-12-05) |
 
 ## 6. Milestones
 

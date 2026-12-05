@@ -145,6 +145,8 @@ fun errorText(t: Throwable): String = when (t) {
 class StatusBanner(
     /** The chat's `retryDelivery` (runs on [io], never main — upstream #609's trap). */
     private val retryDelivery: suspend () -> Unit,
+    /** The chat's `discardSend(messageId)` for a failed send (on [io] too). */
+    private val discardSend: suspend (messageId: String) -> Unit = {},
     io: CoroutineDispatcher = Dispatchers.IO,
     /** #53: what a Cloud chat's "Not delivered" reads instead (iOS `cloudBanner`). */
     private val cloud: CloudBannerSource? = null,
@@ -204,17 +206,27 @@ class StatusBanner(
         when (bannerTapAction(banner)) {
             BannerTap.None -> Unit
             BannerTap.CancelEdit -> onEditingTap?.invoke()
-            BannerTap.RetryDelivery -> scope.launch {
-                try {
-                    retryDelivery()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (t: Throwable) {
-                    // iOS swallows the error (`try?`); the log is all it gets.
-                    logW("retryDelivery failed", t)
-                }
-                invalidate()
+            BannerTap.RetryDelivery -> retry()
+        }
+    }
+
+    /** Retries undelivered sends (the banner's tap, a failed send's Retry). Main thread. */
+    fun retry() = run("retryDelivery") { retryDelivery() }
+
+    /** Discards the failed send [messageId] (its Discard). Main thread. */
+    fun discard(messageId: String) = run("discardSend") { discardSend(messageId) }
+
+    private fun run(what: String, call: suspend () -> Unit) {
+        scope.launch {
+            try {
+                call()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Throwable) {
+                // iOS swallows the error (`try?`); the log is all it gets.
+                logW("$what failed", t)
             }
+            invalidate()
         }
     }
 

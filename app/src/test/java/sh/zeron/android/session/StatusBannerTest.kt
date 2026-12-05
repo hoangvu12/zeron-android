@@ -169,6 +169,23 @@ class StatusBannerTest {
     }
 
     @Test
+    fun aFailedSendsDiscardDiscardsThatSendAndInvalidates() = runTest {
+        val discarded = mutableListOf<String>()
+        var invalidations = 0
+        val banner = StatusBanner(
+            retryDelivery = {},
+            discardSend = { discarded += it },
+            io = StandardTestDispatcher(testScheduler),
+            logW = { _, _ -> },
+        )
+        banner.bind { invalidations++ }
+        banner.discard("m1")
+        advanceUntilIdle()
+        assertEquals(listOf("m1"), discarded)
+        assertEquals(1, invalidations)
+    }
+
+    @Test
     fun aThrowingRetryIsSwallowed() = runTest {
         val logged = mutableListOf<String>()
         val banner = StatusBanner(

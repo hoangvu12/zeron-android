@@ -310,8 +310,8 @@ fun SessionScreen(
     // computer — and starts its first sign-in at once.
     val accountsSheet = remember(controller) { sh.zeron.android.accounts.AccountsSheetController() }
     val devicesForSignIn = (LocalContext.current.applicationContext as? ZeronApplication)?.workspaceFeed?.devices
-    val performAction: (String) -> Unit = remember(controller, accountsSheet, devicesForSignIn) {
-        { action: String ->
+    val performAction: (String, String?) -> Unit = remember(controller, accountsSheet, devicesForSignIn) {
+        { action: String, payload: String? ->
             val row = controller.sessionRow
             val target = sh.zeron.android.accounts.signInTarget(
                 isCloud = row?.isCloud,
@@ -320,7 +320,11 @@ fun SessionScreen(
                 hostDeviceId = controller.hostDeviceId,
                 deviceName = { id -> devicesForSignIn?.value?.firstOrNull { it.id == id }?.name },
             )
-            if (action == "sign-in" && target != null) accountsSheet.open(target)
+            when (action) {
+                "sign-in" -> if (target != null) accountsSheet.open(target)
+                "retry-send" -> controller.filler<StatusBanner>()?.retry()
+                "discard-send" -> if (payload != null) controller.filler<StatusBanner>()?.discard(payload)
+            }
         }
     }
     // iOS TLV:784-834 / RV:265-276: the row menu's "Select Text" (and its

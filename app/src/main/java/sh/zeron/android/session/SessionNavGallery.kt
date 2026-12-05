@@ -341,6 +341,7 @@ private class GallerySessionCore(private val onLog: (String) -> Unit) : SessionC
                 queueEditLease = true,
                 queuedAttachments = true,
                 midTurnSteering = null,
+                steersAtToolBoundary = false,
                 providerSwitch = false,
             ),
         ),

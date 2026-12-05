@@ -172,6 +172,7 @@ class QueueModelTest {
         visibleText = visibleText,
         attachments = emptyList(),
         holdForTurnEnd = true,
+        steerAtToolBoundary = false,
         issuedBy = "device",
         fromThisDevice = true,
         issuedAtMs = 0L,

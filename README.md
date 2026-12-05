@@ -86,6 +86,43 @@ as local changes; `bash scripts/core-patches.sh --revert` takes them back out.
   If it no longer applies after a pin bump, apply the old patch to the old
   tag, then rebase that change onto the new one in `zeron/` by hand.
 
+- `0002-compaction-divider.patch`: compaction dividers. Nightly
+  `patches/0030-compact-idle-chats.patch`'s `crates/doc` part (the
+  `compaction` message part and its doc fields) and `crates/mcp`'s
+  skipping it, plus `crates/mobile` rows that draw it as the desktop does
+  ("Compacting 240k tokens…", then "Compacted 240k → 18k tokens", which
+  opens the summary) and hide a bare `/compact` prompt. Without it a
+  compaction reads as an empty text part.
+- `0003-queue-steer.patch`: Steer on a queued row. Nightly
+  `patches/0050-mid-turn-messages-after-tools.patch`'s `crates/doc` and
+  `crates/rpc` parts (`steerAtToolBoundary`, the `Delivering` gate,
+  `SetQueuedMessageSteer`) and the catalog's `deliversAtToolBoundary`;
+  `crates/client`/`crates/mobile` expose them, and a row's primary action
+  marks or unmarks it while such a turn runs. `crates/engine` only gets
+  the new gate in its matches. Without it a row being delivered reads as
+  "Needs review".
+- `0004-lost-sends-failed.patch`: the phone's side of the desktop-only
+  nightly `0031-failed-sends-discard` and `0052-lost-sends-show-failed`. A
+  row this device queued that leaves the queue with no copy in the
+  transcript three seconds on shows failed; Retry queues it again,
+  `discard_send` lets go of any failed send, and the transcript puts
+  "Not delivered" with Retry and Discard under it.
+
+  To refresh 0002 or 0003, take the same paths from the nightly patch the
+  way 0001 does (`git apply --include=...`, keeping only the hunks named
+  above), then carry the `crates/mobile` and `crates/client` changes from
+  the old patch. Each patch's tests:
+
+  ```sh
+  (cd zeron && cargo test -p zeron-mobile --lib compaction \
+     && cargo test -p zeron-client --test demo steer_marks \
+     && cargo test -p zeron-client --lib let_go \
+     && cargo test -p zeron-mobile --lib failed_send)
+  ```
+
+  A later patch's hunks stay a few lines away from an earlier one's, so
+  `core-patches.sh` can still tell each one is applied.
+
 ## License
 
 MIT, like both upstreams (see `LICENSE`).

@@ -120,6 +120,19 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/core-out/host"
           cp target/mobile/libzeron_mobile.so "$GITHUB_WORKSPACE/core-out/host/"
 
+      # The core patches' own tests (README, "Core patches"), whenever the
+      # core is built again (not for a release's core).
+      - name: Core patch tests
+        if: steps.cache.outputs.cache-hit != 'true' && format('{0}', inputs.host) != 'false'
+        working-directory: zeron
+        run: |
+          cargo test --locked -p zeron-proto access_wire
+          cargo test --locked -p zeron-mobile --lib auto_access
+          cargo test --locked -p zeron-mobile --lib compaction
+          cargo test --locked -p zeron-mobile --lib failed_send
+          cargo test --locked -p zeron-client --lib let_go
+          cargo test --locked -p zeron-client --test demo steer_marks
+
       - name: Sizes
         run: find core-out -type f \( -name '*.so' -o -name '*.kt' \) -exec ls -la {} \;
 

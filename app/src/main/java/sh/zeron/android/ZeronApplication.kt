@@ -614,6 +614,7 @@ class ZeronApplication : Application() {
         chromeFillers.register(ChromeFillerRegistry.BANNER) { core ->
             StatusBanner(
                 retryDelivery = { (core as CoreSessionCore).handle.retryDelivery() },
+                discardSend = { id -> (core as CoreSessionCore).handle.discardSend(id) },
                 // #53: a Cloud chat's "Not delivered" reads its machine's state.
                 cloud = sh.zeron.android.session.StoreCloudBannerSource(cloud),
             )

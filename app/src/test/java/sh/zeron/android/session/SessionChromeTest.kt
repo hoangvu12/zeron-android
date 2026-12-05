@@ -145,6 +145,7 @@ class SessionChromeTest {
                 queueEditLease = true,
                 queuedAttachments = true,
                 midTurnSteering = null,
+                steersAtToolBoundary = false,
                 providerSwitch = false,
             ),
         ),
